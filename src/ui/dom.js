@@ -1,5 +1,51 @@
 const SVG_NS = "http://www.w3.org/2000/svg";
 
+function applyDataset(node, dataset) {
+  for (const [dKey, dVal] of Object.entries(dataset)) {
+    if (dVal !== undefined && dVal !== null) {
+      node.dataset[dKey] = String(dVal);
+    }
+  }
+}
+
+function applyCssVars(node, cssVars) {
+  for (const [vKey, vVal] of Object.entries(cssVars)) {
+    if (vVal !== undefined && vVal !== null) {
+      node.style.setProperty(vKey, String(vVal));
+    }
+  }
+}
+
+function applyListeners(node, listeners, signal) {
+  for (const [eventName, handler] of Object.entries(listeners)) {
+    if (typeof handler === "function") {
+      node.addEventListener(
+        eventName,
+        handler,
+        signal ? { signal } : undefined,
+      );
+    }
+  }
+}
+
+function applyProp(node, key, value, signal) {
+  if (key === "className") {
+    node.className = value;
+  } else if (key === "dataset") {
+    applyDataset(node, value);
+  } else if (key === "cssVars") {
+    applyCssVars(node, value);
+  } else if (key === "on") {
+    applyListeners(node, value, signal);
+  } else if (value === true) {
+    node.setAttribute(key, "");
+  } else if (key === "value" && "value" in node) {
+    node.value = String(value);
+  } else {
+    node.setAttribute(key, String(value));
+  }
+}
+
 /**
  * Creates an HTML element with attributes, dataset, event listeners, and children.
  * String/number children are always inserted as safe Text nodes (never innerHTML).
@@ -8,49 +54,23 @@ export function el(tag, props = null, ...children) {
   const node = document.createElement(tag);
   if (props !== null) {
     for (const [key, value] of Object.entries(props)) {
-      if (value === undefined || value === null || value === false) continue;
-      if (key === "className") {
-        node.className = value;
-      } else if (key === "dataset") {
-        for (const [dKey, dVal] of Object.entries(value)) {
-          if (dVal !== undefined && dVal !== null) {
-            node.dataset[dKey] = String(dVal);
-          }
-        }
-      } else if (key === "cssVars") {
-        for (const [vKey, vVal] of Object.entries(value)) {
-          if (vVal !== undefined && vVal !== null) {
-            node.style.setProperty(vKey, String(vVal));
-          }
-        }
-      } else if (key === "on") {
-        const signal = props.signal;
-        for (const [eventName, handler] of Object.entries(value)) {
-          if (typeof handler === "function") {
-            node.addEventListener(
-              eventName,
-              handler,
-              signal ? { signal } : undefined,
-            );
-          }
-        }
-      } else if (key === "signal") {
+      if (
+        key === "signal" ||
+        value === undefined ||
+        value === null ||
+        value === false
+      ) {
         continue;
-      } else if (value === true) {
-        node.setAttribute(key, "");
-      } else if (key === "value" && "value" in node) {
-        node.value = String(value);
-      } else {
-        node.setAttribute(key, String(value));
       }
+      applyProp(node, key, value, props.signal);
     }
   }
   for (const child of children.flat()) {
     if (child === undefined || child === null || child === false) continue;
     if (child instanceof Node) {
-      node.appendChild(child);
+      node.append(child);
     } else {
-      node.appendChild(document.createTextNode(String(child)));
+      node.append(document.createTextNode(String(child)));
     }
   }
   return node;
@@ -73,7 +93,7 @@ export function svgEl(tag, attrs = null, ...children) {
   }
   for (const child of children.flat()) {
     if (child instanceof Node) {
-      node.appendChild(child);
+      node.append(child);
     }
   }
   return node;
@@ -125,10 +145,11 @@ function canTransitionDisplay() {
   const probe = document.createElement("div");
   probe.style.cssText =
     "transition: display 1s allow-discrete !important; display: block;";
-  document.body.appendChild(probe);
-  window.getComputedStyle(probe).display;
+  document.body.append(probe);
+  const initialDisplay = window.getComputedStyle(probe).display;
   probe.style.display = "none";
   cachedDisplayTransitionSupport =
+    initialDisplay === "block" &&
     window.getComputedStyle(probe).display === "block";
   probe.remove();
   return cachedDisplayTransitionSupport;
@@ -149,8 +170,8 @@ function supportsTopLayerExit() {
 export async function closeDialogSmoothly(dialog, returnValue = "") {
   if (!dialog.open) return;
   if (!supportsTopLayerExit()) {
-    if (dialog.hasAttribute("data-closing")) return;
-    dialog.setAttribute("data-closing", "");
+    if (Object.hasOwn(dialog.dataset, "closing")) return;
+    dialog.dataset.closing = "";
     const animations =
       typeof dialog.getAnimations === "function"
         ? dialog.getAnimations({ subtree: true })
@@ -163,8 +184,8 @@ export async function closeDialogSmoothly(dialog, returnValue = "") {
         }),
       ]);
     }
-    if (!dialog.hasAttribute("data-closing")) return;
-    dialog.removeAttribute("data-closing");
+    if (!Object.hasOwn(dialog.dataset, "closing")) return;
+    delete dialog.dataset.closing;
   }
   if (dialog.open) {
     dialog.close(returnValue);

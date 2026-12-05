@@ -1,9 +1,8 @@
 import { el, setBoolAttr } from "./dom.js";
 import { MAP_PRESETS } from "./gameUiConstants.js";
 
-export function createMapPresetBar(actions, signal) {
+function buildPresetButtons(actions, signal) {
   const presetButtons = new Map();
-
   const buttonsWrap = el(
     "div",
     { className: "map-preset-group", role: "group", "aria-label": "地圖預設" },
@@ -27,7 +26,11 @@ export function createMapPresetBar(actions, signal) {
       return btn;
     }),
   );
+  return { buttonsWrap, presetButtons };
+}
 
+export function createMapPresetBar(actions, signal) {
+  const { buttonsWrap, presetButtons } = buildPresetButtons(actions, signal);
   const neutralOutput = el("output", null, "0");
 
   const element = el(

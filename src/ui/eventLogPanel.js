@@ -119,7 +119,7 @@ export function createEventLogPanel() {
     listEl.hidden = false;
     const frag = document.createDocumentFragment();
     for (const ev of eventLogs) {
-      frag.appendChild(createEventItem(ev));
+      frag.append(createEventItem(ev));
     }
     listEl.replaceChildren(frag);
   }

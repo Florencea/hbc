@@ -1,114 +1,67 @@
-import { coordToAlgebraic } from "../engine/replay.js";
 import { el, setBoolAttr } from "./dom.js";
+import { renderReplayNarrative } from "./replayNarrative.js";
 
-const SKILL_NAMES = Object.freeze({
-  NONE: { name: "常規棋", cls: "" },
-  WALL: { name: "翡翠城壁", cls: "text-emerald" },
-  PIERCE: { name: "天空守望者", cls: "text-cyan" },
-  BOMB: { name: "殺戮盛宴", cls: "text-rose" },
-  PURIFY: { name: "救贖之光", cls: "text-amber" },
-  COUNTER: { name: "深淵復仇者", cls: "text-purple" },
-});
-
-function formatEventSummary(step) {
-  const summaries = [];
-  for (const ev of step.events) {
-    switch (ev.type) {
-      case "PIONEER_PLACED":
-        summaries.push("開拓落子（建立領域連通橋樑）");
-        break;
-      case "FLIP_BATCH":
-        summaries.push(`翻轉 ${ev.coords.length} 顆棋子`);
-        break;
-      case "RAYCAST_BLOCKED":
-        summaries.push("翡翠城壁 格擋！");
-        break;
-      case "PIECE_REVEALED":
-        if (ev.reason === "PENETRATE") {
-          summaries.push("天空守望者 貫穿！");
-        }
-        break;
-      case "BOMB_TRIGGERED":
-        summaries.push(`殺戮盛宴 引爆！（波及 ${ev.blastCoords.length} 顆）`);
-        break;
-      case "COUNTER_TRIGGERED":
-        summaries.push(
-          `深淵復仇者 反擊！（逆轉 ${ev.reversedCoords.length} 顆）`,
-        );
-        break;
-      case "PURIFY_PULSE":
-        summaries.push(
-          `救贖之光 淨化！（感化 ${ev.affectedCoords.length} 顆）`,
-        );
-        break;
-      case "GAME_OVER":
-        summaries.push("對局分出勝負（遊戲結束）");
-        break;
-      default:
-        break;
-    }
-  }
-  if (step.action.type === "PASS_TURN") {
-    summaries.push("無合法落子點，跳過回合");
-  }
-  return summaries;
+function createReplayBtn(className, label, onClick, signal) {
+  return el(
+    "button",
+    { type: "button", className, signal, on: { click: onClick } },
+    label,
+  );
 }
 
-export function createReplayControls(actions, signal) {
+function buildHeaderButtons(actions, signal) {
+  const btn = (cls, label, fn) => createReplayBtn(cls, label, fn, signal);
+  return {
+    viewGodBtn: btn("btn", "上帝視角", () => actions.onViewerChange(null)),
+    viewBlackBtn: btn("btn", "黑方視角", () => actions.onViewerChange(1)),
+    viewWhiteBtn: btn("btn", "白方視角", () => actions.onViewerChange(2)),
+    exportBtn: btn("btn btn-neutral", "📥 匯出棋譜", actions.onOpenExport),
+    exitBtn: btn("btn btn-danger", "✕ 結束回放", actions.onExitReplay),
+  };
+}
+
+function buildHeaderSection(actions, signal) {
   const subtitleEl = el("p", { className: "preset-desc text-indigo" });
-  const viewGodBtn = el(
-    "button",
-    {
-      type: "button",
-      className: "btn",
-      signal,
-      on: { click: () => actions.onViewerChange(null) },
-    },
-    "上帝視角",
-  );
-  const viewBlackBtn = el(
-    "button",
-    {
-      type: "button",
-      className: "btn",
-      signal,
-      on: { click: () => actions.onViewerChange(1) },
-    },
-    "黑方視角",
-  );
-  const viewWhiteBtn = el(
-    "button",
-    {
-      type: "button",
-      className: "btn",
-      signal,
-      on: { click: () => actions.onViewerChange(2) },
-    },
-    "白方視角",
-  );
+  const { viewGodBtn, viewBlackBtn, viewWhiteBtn, exportBtn, exitBtn } =
+    buildHeaderButtons(actions, signal);
 
-  const exportBtn = el(
-    "button",
-    {
-      type: "button",
-      className: "btn btn-neutral",
-      signal,
-      on: { click: actions.onOpenExport },
-    },
-    "📥 匯出棋譜",
+  const headerEl = el(
+    "div",
+    { className: "replay-header" },
+    el(
+      "div",
+      { className: "replay-title-wrap" },
+      el("span", { className: "replay-icon-box", "aria-hidden": "true" }, "🎬"),
+      el(
+        "div",
+        null,
+        el("h2", { className: "player-name" }, "對局重播模式 (Visual Replay)"),
+        subtitleEl,
+      ),
+    ),
+    el(
+      "div",
+      { className: "header-toolbar" },
+      el(
+        "div",
+        {
+          className: "segmented-group",
+          role: "group",
+          "aria-label": "重播視角",
+        },
+        el("span", { className: "preset-desc" }, "視角："),
+        viewGodBtn,
+        viewBlackBtn,
+        viewWhiteBtn,
+      ),
+      exportBtn,
+      exitBtn,
+    ),
   );
+  return { headerEl, subtitleEl, viewGodBtn, viewBlackBtn, viewWhiteBtn };
+}
 
-  const exitBtn = el(
-    "button",
-    {
-      type: "button",
-      className: "btn btn-danger",
-      signal,
-      on: { click: actions.onExitReplay },
-    },
-    "✕ 結束回放",
-  );
-
+function buildScrubberSection(actions, signal) {
   const stepOutput = el("output", { className: "text-mono text-indigo" });
   const endLabelEl = el("span");
   const rangeInput = el("input", {
@@ -120,77 +73,116 @@ export function createReplayControls(actions, signal) {
     signal,
     on: {
       input: (event) => {
-        actions.onStepChange(Number.parseInt(event.currentTarget.value, 10));
+        actions.onStepChange(Math.trunc(Number(event.currentTarget.value)));
       },
     },
   });
+  const scrubberEl = el(
+    "div",
+    { className: "replay-scrubber" },
+    el(
+      "label",
+      { for: "replay-scrubber", className: "replay-scrubber-labels" },
+      el("span", null, "開局初始 (0)"),
+      stepOutput,
+      endLabelEl,
+    ),
+    rangeInput,
+  );
+  return { scrubberEl, stepOutput, endLabelEl, rangeInput };
+}
 
-  const firstBtn = el(
-    "button",
-    {
-      type: "button",
-      className: "btn btn-neutral",
-      signal,
-      on: { click: () => actions.onStepChange(-1) },
-    },
-    "⏮ 首步",
+function buildTransportSection(actions, signal) {
+  const btn = (cls, label, fn) => createReplayBtn(cls, label, fn, signal);
+  const firstBtn = btn("btn btn-neutral", "⏮ 首步", () =>
+    actions.onStepChange(-1),
   );
-  const prevBtn = el(
-    "button",
-    {
-      type: "button",
-      className: "btn btn-neutral",
-      signal,
-      on: { click: actions.onStepPrev },
-    },
-    "◀ 上一手",
-  );
-  const playBtn = el(
-    "button",
-    {
-      type: "button",
-      className: "btn btn-indigo",
-      signal,
-      on: { click: actions.onTogglePlay },
-    },
-    "▶ 自動播放",
-  );
-  const nextBtn = el(
-    "button",
-    {
-      type: "button",
-      className: "btn btn-neutral",
-      signal,
-      on: { click: actions.onStepNext },
-    },
-    "下一手 ▶",
-  );
-  const lastBtn = el(
-    "button",
-    {
-      type: "button",
-      className: "btn btn-neutral",
-      signal,
-      on: { click: actions.onStepLast },
-    },
-    "末步 ⏭",
-  );
-  const speedBtn = el(
-    "button",
-    {
-      type: "button",
-      className: "btn btn-neutral text-mono text-indigo",
-      signal,
-      on: { click: actions.onCycleSpeed },
-    },
+  const prevBtn = btn("btn btn-neutral", "◀ 上一手", actions.onStepPrev);
+  const playBtn = btn("btn btn-indigo", "▶ 自動播放", actions.onTogglePlay);
+  const nextBtn = btn("btn btn-neutral", "下一手 ▶", actions.onStepNext);
+  const lastBtn = btn("btn btn-neutral", "末步 ⏭", actions.onStepLast);
+  const speedBtn = btn(
+    "btn btn-neutral text-mono text-indigo",
     "1x",
+    actions.onCycleSpeed,
   );
-
   const notationBox = el("span", {
     className: "mono-pill",
     dataset: { tone: "slate" },
     hidden: true,
   });
+  const transportEl = el(
+    "div",
+    { className: "replay-transport" },
+    el(
+      "div",
+      { className: "header-toolbar" },
+      firstBtn,
+      prevBtn,
+      playBtn,
+      nextBtn,
+      lastBtn,
+      speedBtn,
+    ),
+    notationBox,
+  );
+  return {
+    transportEl,
+    firstBtn,
+    prevBtn,
+    playBtn,
+    nextBtn,
+    lastBtn,
+    speedBtn,
+    notationBox,
+  };
+}
+
+function updateReplayState(refs, vm) {
+  const totalSteps = vm.session.getTotalSteps();
+  const currentStep = vm.session.getCurrentStep();
+  const canPrev = vm.session.canStepBackward();
+  const canNext = vm.session.canStepForward();
+
+  refs.subtitleEl.textContent =
+    vm.replayIndex === -1
+      ? "開局初始佈局（Turn 0）"
+      : `第 ${vm.replayIndex + 1} / ${totalSteps} 手 · 回合 ${currentStep?.turnNumber ?? ""}`;
+
+  refs.viewGodBtn.className = `btn ${vm.viewerId === null ? "btn-purple" : "btn-subtle"}`;
+  refs.viewBlackBtn.className = `btn ${vm.viewerId === 1 ? "btn-neutral" : "btn-subtle"}`;
+  refs.viewWhiteBtn.className = `btn ${vm.viewerId === 2 ? "btn-primary" : "btn-subtle"}`;
+
+  refs.stepOutput.textContent =
+    vm.replayIndex === -1 ? "初始盤面" : `落子第 ${vm.replayIndex + 1} 手`;
+  refs.endLabelEl.textContent = `終局 (第 ${totalSteps} 手)`;
+  refs.rangeInput.max = String(Math.max(-1, totalSteps - 1));
+  refs.rangeInput.value = String(vm.replayIndex);
+
+  setBoolAttr(refs.firstBtn, "disabled", !canPrev);
+  setBoolAttr(refs.prevBtn, "disabled", !canPrev);
+  setBoolAttr(refs.playBtn, "disabled", totalSteps === 0);
+  setBoolAttr(refs.nextBtn, "disabled", !canNext);
+  setBoolAttr(refs.lastBtn, "disabled", !canNext);
+
+  refs.playBtn.textContent = vm.isPlaying ? "⏸ 暫停" : "▶ 自動播放";
+  refs.playBtn.className = `btn ${vm.isPlaying ? "btn-amber" : "btn-indigo"}`;
+  refs.speedBtn.textContent = vm.speed;
+
+  if (!currentStep) {
+    refs.notationBox.hidden = true;
+    refs.narrativeEl.hidden = true;
+    return;
+  }
+  refs.notationBox.hidden = false;
+  refs.notationBox.textContent = currentStep.notation;
+  renderReplayNarrative(refs.narrativeEl, currentStep);
+}
+
+export function createReplayControls(actions, signal) {
+  const headerRefs = buildHeaderSection(actions, signal);
+  const scrubberRefs = buildScrubberSection(actions, signal);
+  const transportRefs = buildTransportSection(actions, signal);
   const narrativeEl = el("div", {
     className: "replay-narrative",
     hidden: true,
@@ -199,76 +191,17 @@ export function createReplayControls(actions, signal) {
   const element = el(
     "section",
     { className: "replay-panel app-container", hidden: true },
-    el(
-      "div",
-      { className: "replay-header" },
-      el(
-        "div",
-        { className: "replay-title-wrap" },
-        el(
-          "span",
-          { className: "replay-icon-box", "aria-hidden": "true" },
-          "🎬",
-        ),
-        el(
-          "div",
-          null,
-          el(
-            "h2",
-            { className: "player-name" },
-            "對局重播模式 (Visual Replay)",
-          ),
-          subtitleEl,
-        ),
-      ),
-      el(
-        "div",
-        { className: "header-toolbar" },
-        el(
-          "div",
-          {
-            className: "segmented-group",
-            role: "group",
-            "aria-label": "重播視角",
-          },
-          el("span", { className: "preset-desc" }, "視角："),
-          viewGodBtn,
-          viewBlackBtn,
-          viewWhiteBtn,
-        ),
-        exportBtn,
-        exitBtn,
-      ),
-    ),
-    el(
-      "div",
-      { className: "replay-scrubber" },
-      el(
-        "label",
-        { for: "replay-scrubber", className: "replay-scrubber-labels" },
-        el("span", null, "開局初始 (0)"),
-        stepOutput,
-        endLabelEl,
-      ),
-      rangeInput,
-    ),
-    el(
-      "div",
-      { className: "replay-transport" },
-      el(
-        "div",
-        { className: "header-toolbar" },
-        firstBtn,
-        prevBtn,
-        playBtn,
-        nextBtn,
-        lastBtn,
-        speedBtn,
-      ),
-      notationBox,
-    ),
+    headerRefs.headerEl,
+    scrubberRefs.scrubberEl,
+    transportRefs.transportEl,
     narrativeEl,
   );
+  const refs = {
+    ...headerRefs,
+    ...scrubberRefs,
+    ...transportRefs,
+    narrativeEl,
+  };
 
   function update(vm) {
     if (!vm.isReplayMode || !vm.session) {
@@ -276,94 +209,7 @@ export function createReplayControls(actions, signal) {
       return;
     }
     element.hidden = false;
-
-    const totalSteps = vm.session.getTotalSteps();
-    const currentStep = vm.session.getCurrentStep();
-    const canPrev = vm.session.canStepBackward();
-    const canNext = vm.session.canStepForward();
-
-    subtitleEl.textContent =
-      vm.replayIndex === -1
-        ? "開局初始佈局（Turn 0）"
-        : `第 ${vm.replayIndex + 1} / ${totalSteps} 手 · 回合 ${currentStep?.turnNumber ?? ""}`;
-
-    viewGodBtn.className = `btn ${vm.viewerId === null ? "btn-purple" : "btn-subtle"}`;
-    viewBlackBtn.className = `btn ${vm.viewerId === 1 ? "btn-neutral" : "btn-subtle"}`;
-    viewWhiteBtn.className = `btn ${vm.viewerId === 2 ? "btn-primary" : "btn-subtle"}`;
-
-    stepOutput.textContent =
-      vm.replayIndex === -1 ? "初始盤面" : `落子第 ${vm.replayIndex + 1} 手`;
-    endLabelEl.textContent = `終局 (第 ${totalSteps} 手)`;
-    rangeInput.max = String(Math.max(-1, totalSteps - 1));
-    rangeInput.value = String(vm.replayIndex);
-
-    setBoolAttr(firstBtn, "disabled", !canPrev);
-    setBoolAttr(prevBtn, "disabled", !canPrev);
-    setBoolAttr(playBtn, "disabled", totalSteps === 0);
-    setBoolAttr(nextBtn, "disabled", !canNext);
-    setBoolAttr(lastBtn, "disabled", !canNext);
-
-    playBtn.textContent = vm.isPlaying ? "⏸ 暫停" : "▶ 自動播放";
-    playBtn.className = `btn ${vm.isPlaying ? "btn-amber" : "btn-indigo"}`;
-    speedBtn.textContent = vm.speed;
-
-    if (!currentStep) {
-      notationBox.hidden = true;
-      narrativeEl.hidden = true;
-      return;
-    }
-
-    notationBox.hidden = false;
-    notationBox.textContent = currentStep.notation;
-
-    const summaries = formatEventSummary(currentStep);
-    const skillMeta = SKILL_NAMES[currentStep.action.skillType ?? "NONE"];
-
-    const headerItems = [
-      el(
-        "span",
-        {
-          className: "piece-stat-pill",
-          dataset: { team: currentStep.playerId === 1 ? "1" : "2" },
-        },
-        currentStep.playerId === 1 ? "第一隊（黑方）" : "第二隊（白方）",
-      ),
-    ];
-
-    if (currentStep.action.type === "PLACE_PIECE") {
-      headerItems.push(
-        el("span", null, "落子於"),
-        el(
-          "strong",
-          { className: "text-mono text-amber" },
-          `${coordToAlgebraic(currentStep.action.coord)} (${currentStep.action.coord.x}, ${currentStep.action.coord.y})`,
-        ),
-        el("span", null, "部署棋子："),
-        el("strong", { className: skillMeta.cls }, skillMeta.name),
-      );
-    } else if (currentStep.action.type === "PASS_TURN") {
-      headerItems.push(
-        el("strong", { className: "text-amber" }, "跳過回合 (PASS)"),
-      );
-    }
-
-    const narrativeChildren = [
-      el("div", { className: "player-identity" }, ...headerItems),
-    ];
-    if (summaries.length > 0) {
-      narrativeChildren.push(
-        el(
-          "div",
-          { className: "replay-tags" },
-          ...summaries.map((text) =>
-            el("span", { className: "replay-tag" }, text),
-          ),
-        ),
-      );
-    }
-
-    narrativeEl.hidden = false;
-    narrativeEl.replaceChildren(...narrativeChildren);
+    updateReplayState(refs, vm);
   }
 
   return { element, update };

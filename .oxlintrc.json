@@ -1,0 +1,66 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "plugins": ["eslint", "oxc", "unicorn", "import", "promise"],
+  "categories": {
+    "correctness": "error",
+    "suspicious": "error",
+    "perf": "error",
+    "pedantic": "error",
+    "nursery": "error"
+  },
+  "options": {
+    "maxWarnings": 0,
+    "reportUnusedDisableDirectives": "error",
+    "respectEslintDisableDirectives": false
+  },
+  "ignorePatterns": [
+    "dist",
+    ".cache",
+    "test-results",
+    "playwright-report",
+    "blob-report"
+  ],
+  "env": {
+    "es2023": true
+  },
+  "rules": {
+    "eslint/no-var": "error",
+    "eslint/prefer-const": "error",
+    "eslint/no-unused-vars": ["error", { "argsIgnorePattern": "^_" }],
+    "import/no-unassigned-import": ["error", { "allow": ["**/*.css"] }]
+  },
+  "overrides": [
+    {
+      "files": ["src/**/*.js"],
+      "env": {
+        "browser": true
+      }
+    },
+    {
+      "files": ["src/engine/**/*.js"],
+      "env": {
+        "browser": false,
+        "es2023": true
+      },
+      "globals": {
+        "structuredClone": "readonly"
+      }
+    },
+    {
+      "files": ["src/**/__tests__/**/*.js", "*.config.js"],
+      "plugins": ["eslint", "oxc", "unicorn", "import", "promise", "node"],
+      "env": {
+        "browser": false,
+        "node": true
+      }
+    },
+    {
+      "files": ["test/**/*.js"],
+      "plugins": ["eslint", "oxc", "unicorn", "import", "promise", "node"],
+      "env": {
+        "browser": true,
+        "node": true
+      }
+    }
+  ]
+}

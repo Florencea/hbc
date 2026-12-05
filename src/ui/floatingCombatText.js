@@ -43,7 +43,7 @@ export function createFloatingCombatText() {
           ),
         );
         mounted.set(item.id, node);
-        element.appendChild(node);
+        element.append(node);
       }
     }
 

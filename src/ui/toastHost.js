@@ -15,7 +15,37 @@ function hasNativePopover(node) {
   );
 }
 
-export function createToastHost(actions, signal) {
+function showToastHost(hostEl) {
+  if (hasNativePopover(hostEl)) {
+    if (!hostEl.matches(":popover-open")) {
+      try {
+        hostEl.showPopover();
+      } catch {
+        hostEl.dataset.open = "true";
+      }
+    }
+    return;
+  }
+  hostEl.dataset.open = "true";
+  hostEl.hidden = false;
+}
+
+function hideToastHost(hostEl) {
+  if (hasNativePopover(hostEl)) {
+    if (hostEl.matches(":popover-open")) {
+      try {
+        hostEl.hidePopover();
+      } catch {
+        delete hostEl.dataset.open;
+      }
+    }
+    return;
+  }
+  delete hostEl.dataset.open;
+  hostEl.hidden = true;
+}
+
+function buildToastElements(actions, signal) {
   const iconEl = el("span", { "aria-hidden": "true" });
   const msgEl = el("span");
   const closeBtn = el(
@@ -29,7 +59,6 @@ export function createToastHost(actions, signal) {
     },
     "✕",
   );
-
   const cardEl = el(
     "div",
     { className: "toast-card", dataset: { type: "info" } },
@@ -37,7 +66,6 @@ export function createToastHost(actions, signal) {
     msgEl,
     closeBtn,
   );
-
   const hostEl = el(
     "div",
     {
@@ -49,38 +77,12 @@ export function createToastHost(actions, signal) {
     },
     cardEl,
   );
+  return { iconEl, msgEl, cardEl, hostEl };
+}
 
+export function createToastHost(actions, signal) {
+  const { iconEl, msgEl, cardEl, hostEl } = buildToastElements(actions, signal);
   let lastKey = 0;
-
-  function show() {
-    if (hasNativePopover(hostEl)) {
-      if (!hostEl.matches(":popover-open")) {
-        try {
-          hostEl.showPopover();
-        } catch {
-          hostEl.dataset.open = "true";
-        }
-      }
-    } else {
-      hostEl.dataset.open = "true";
-      hostEl.hidden = false;
-    }
-  }
-
-  function hide() {
-    if (hasNativePopover(hostEl)) {
-      if (hostEl.matches(":popover-open")) {
-        try {
-          hostEl.hidePopover();
-        } catch {
-          delete hostEl.dataset.open;
-        }
-      }
-    } else {
-      delete hostEl.dataset.open;
-      hostEl.hidden = true;
-    }
-  }
 
   if (!hasNativePopover(hostEl)) {
     hostEl.hidden = true;
@@ -89,7 +91,7 @@ export function createToastHost(actions, signal) {
   function update(toast) {
     if (!toast) {
       lastKey = 0;
-      hide();
+      hideToastHost(hostEl);
       return;
     }
     if (toast.key === lastKey) return;
@@ -97,7 +99,7 @@ export function createToastHost(actions, signal) {
     cardEl.dataset.type = toast.type;
     iconEl.textContent = TOAST_ICONS[toast.type] ?? "ℹ️";
     msgEl.textContent = toast.message;
-    show();
+    showToastHost(hostEl);
   }
 
   return { element: hostEl, update };

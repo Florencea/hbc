@@ -17,6 +17,25 @@ export function isValidCoord(boardSize, coord) {
   );
 }
 
+function createEmptyRayResult(direction) {
+  return {
+    direction,
+    capturedCoords: [],
+    isBlockedByWall: false,
+    penetratedWallCoords: [],
+  };
+}
+
+function createWallBlockedResult(direction, blockedCoord) {
+  return {
+    direction,
+    capturedCoords: [],
+    isBlockedByWall: true,
+    blockedCoord,
+    penetratedWallCoords: [],
+  };
+}
+
 export function traceRay(
   board,
   boardSize,
@@ -33,33 +52,10 @@ export function traceRay(
   while (isValidCoord(boardSize, { x: currX, y: currY })) {
     const piece = board[currY]?.[currX];
     if (!piece) {
-      return {
-        direction,
-        capturedCoords: [],
-        isBlockedByWall: false,
-        penetratedWallCoords: [],
-      };
+      return createEmptyRayResult(direction);
     }
 
-    if (piece.teamId !== attackerTeamId) {
-      if (piece.skillType === "WALL" && attackerSkillType !== "PIERCE") {
-        return {
-          direction,
-          capturedCoords: [],
-          isBlockedByWall: true,
-          blockedCoord: { x: currX, y: currY },
-          penetratedWallCoords: [],
-        };
-      }
-
-      if (piece.skillType === "WALL" && attackerSkillType === "PIERCE") {
-        penetratedWallCoords.push({ x: currX, y: currY });
-      }
-
-      intermediateCoords.push({ x: currX, y: currY });
-      currX += direction.x;
-      currY += direction.y;
-    } else {
+    if (piece.teamId === attackerTeamId) {
       if (intermediateCoords.length > 0) {
         return {
           direction,
@@ -68,21 +64,23 @@ export function traceRay(
           penetratedWallCoords,
         };
       }
-      return {
-        direction,
-        capturedCoords: [],
-        isBlockedByWall: false,
-        penetratedWallCoords: [],
-      };
+      return createEmptyRayResult(direction);
     }
+
+    if (piece.skillType === "WALL" && attackerSkillType !== "PIERCE") {
+      return createWallBlockedResult(direction, { x: currX, y: currY });
+    }
+
+    if (piece.skillType === "WALL" && attackerSkillType === "PIERCE") {
+      penetratedWallCoords.push({ x: currX, y: currY });
+    }
+
+    intermediateCoords.push({ x: currX, y: currY });
+    currX += direction.x;
+    currY += direction.y;
   }
 
-  return {
-    direction,
-    capturedCoords: [],
-    isBlockedByWall: false,
-    penetratedWallCoords: [],
-  };
+  return createEmptyRayResult(direction);
 }
 
 export function collectAllRaycasts(

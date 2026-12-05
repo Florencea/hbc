@@ -8,8 +8,8 @@
     "dev": "vite",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "lint": "eslint --max-warnings 0 .",
-    "lint:fix": "eslint --fix .",
+    "lint": "oxlint && node -e \"import('node:fs').then(fs=>{const bad=['src','test','vite.config.js'].flatMap(p=>fs.statSync(p).isDirectory()?fs.readdirSync(p,{recursive:true}).filter(f=>f.endsWith('.js')).map(f=>p+'/'+f):[p]).filter(f=>/(?:oxlint|eslint)-disable/u.test(fs.readFileSync(f,'utf8')));if(bad.length){console.error('Inline disable comments are forbidden:',bad);process.exit(1);}})\"",
+    "lint:fix": "oxlint --fix",
     "preview": "vite preview",
     "test": "npm run test:unit && npm run test:e2e",
     "test:e2e": "node --test \"test/e2e/*.test.js\"",
@@ -21,9 +21,7 @@
     "zod": "4.6.7"
   },
   "devDependencies": {
-    "@eslint/js": "10.0.1",
-    "eslint": "10.15.0",
-    "globals": "17.14.0",
+    "oxlint": "1.95.0",
     "playwright": "1.65.1",
     "prettier": "3.10.1",
     "vite": "8.3.8"
