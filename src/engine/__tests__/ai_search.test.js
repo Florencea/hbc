@@ -50,12 +50,13 @@ function setupCounterSuspectedState() {
   setCell(board, 5, 5, makePiece(1, 1, "NONE", true));
 
   const state = makeTestState(board, 1);
+  state.currentTurn = 7;
   const p1 = state.players.find((p) => p.id === 1);
   const p2 = state.players.find((p) => p.id === 2);
   assert.notStrictEqual(p1, undefined);
   assert.notStrictEqual(p2, undefined);
   if (p1 && p2) {
-    // Opponent has COUNTER cooldown charged
+    // Opponent has COUNTER cooldown charged at turn 7
     p2.charge.COUNTER = 7;
     // P1 has 1 PIERCE in hand
     p1.hand = {

@@ -1,12 +1,16 @@
-import {
-  serializeMatchHistoryToJson,
-  serializeToHbcPgn,
-} from "../engine/replay.js";
+import { serializeToHbcPgn } from "../engine/replayNotation.js";
 import { closeDialogSmoothly, el } from "./dom.js";
 import { createDialogCloseButton, wireNativeDialog } from "./modalsCommon.js";
 
+let replayModulePromise = null;
+
+function loadReplayModule() {
+  replayModulePromise ??= import("../engine/replay.js");
+  return replayModulePromise;
+}
+
 function downloadExportFile(state, actions) {
-  if (!state.currentHistory) return;
+  if (!state.currentHistory || !state.activeContent) return;
   const ext = state.tab === "PGN" ? "pgn" : "json";
   const mime = state.tab === "PGN" ? "text/plain" : "application/json";
   const filename = `hbc-match-${state.currentHistory.metadata.id}.${ext}`;
@@ -100,21 +104,48 @@ function buildExportDialog(refs, signal) {
   return dialog;
 }
 
+async function renderJsonContent(state, renderKey, codeEl) {
+  codeEl.textContent = "載入 JSON 序列化模組中...";
+  try {
+    const { serializeMatchHistoryToJson } = await loadReplayModule();
+    if (state.lastRenderKey !== renderKey || !state.currentHistory) return;
+    state.activeContent = serializeMatchHistoryToJson(state.currentHistory);
+    codeEl.textContent = state.activeContent;
+  } catch {
+    if (state.lastRenderKey !== renderKey) return;
+    state.activeContent = "";
+    codeEl.textContent = "JSON 序列化失敗，請重試。";
+  }
+}
+
 function renderExportView(state, controls, codeEl, metaEl) {
   if (!state.currentHistory) return;
+  const renderKey = `${state.currentHistory.metadata.id}:${state.currentHistory.steps.length}:${state.tab}`;
+  if (state.lastRenderKey === renderKey) return;
+  state.lastRenderKey = renderKey;
+
   controls.pgnTabBtn.className = `btn ${state.tab === "PGN" ? "btn-primary" : "btn-neutral"}`;
   controls.jsonTabBtn.className = `btn ${state.tab === "JSON" ? "btn-primary" : "btn-neutral"}`;
-  state.activeContent =
-    state.tab === "PGN"
-      ? serializeToHbcPgn(state.currentHistory)
-      : serializeMatchHistoryToJson(state.currentHistory);
-  codeEl.textContent = state.activeContent;
   metaEl.textContent = `總手數：${state.currentHistory.metadata.totalTurns} 手 · 地圖：${state.currentHistory.metadata.mapPreset}`;
   controls.downloadBtn.textContent = `💾 下載檔案 (.${state.tab === "PGN" ? "pgn" : "json"})`;
+
+  if (state.tab === "PGN") {
+    state.activeContent = serializeToHbcPgn(state.currentHistory);
+    codeEl.textContent = state.activeContent;
+    return;
+  }
+
+  state.activeContent = "";
+  void renderJsonContent(state, renderKey, codeEl);
 }
 
 export function createExportModal(actions, signal) {
-  const state = { tab: "PGN", currentHistory: null, activeContent: "" };
+  const state = {
+    tab: "PGN",
+    currentHistory: null,
+    activeContent: "",
+    lastRenderKey: "",
+  };
   const codeEl = el("code");
   const preEl = el(
     "pre",
@@ -146,8 +177,11 @@ export function createExportModal(actions, signal) {
       if (!dialog.open) {
         dialog.showModal();
       }
-    } else if (dialog.open) {
-      void closeDialogSmoothly(dialog);
+    } else {
+      state.lastRenderKey = "";
+      if (dialog.open) {
+        void closeDialogSmoothly(dialog);
+      }
     }
   }
 

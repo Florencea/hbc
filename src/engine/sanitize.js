@@ -43,6 +43,51 @@ function sanitizePlayer(player, viewerTeamId) {
   };
 }
 
+function buildPlayerTeamMap(players) {
+  const map = new Map();
+  for (const player of players) {
+    map.set(player.id, player.teamId);
+  }
+  return map;
+}
+
+function sanitizeEvent(event, viewerTeamId, playerTeams) {
+  if (event.type === "PIECE_PLACED" || event.type === "PIONEER_PLACED") {
+    return {
+      ...event,
+      piece: sanitizePiece(event.piece, viewerTeamId),
+    };
+  }
+
+  if (
+    event.type === "SKILL_ACQUIRED" ||
+    event.type === "FORCED_SPECIAL_TRIGGERED"
+  ) {
+    const ownerTeamId = playerTeams.get(event.playerId);
+    if (ownerTeamId !== viewerTeamId) {
+      return null;
+    }
+  }
+
+  return event;
+}
+
+export function sanitizeEventsForViewer(events, players, viewerPlayerId) {
+  const viewer = players.find((p) => p.id === viewerPlayerId);
+  const viewerTeamId = viewer?.teamId ?? -1;
+  const playerTeams = buildPlayerTeamMap(players);
+  const masked = [];
+
+  for (const event of events) {
+    const sanitized = sanitizeEvent(event, viewerTeamId, playerTeams);
+    if (sanitized !== null) {
+      masked.push(sanitized);
+    }
+  }
+
+  return masked;
+}
+
 export function sanitizeForViewer(state, viewerPlayerId) {
   const viewer = state.players.find((p) => p.id === viewerPlayerId);
   const viewerTeamId = viewer?.teamId ?? -1;

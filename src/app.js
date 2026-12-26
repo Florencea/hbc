@@ -27,6 +27,7 @@ function createAppControllers(runtime, isDestroyed, render) {
     matchTracker,
     computeDerived,
     executeEventChoreography,
+    clearFxTimers: timers.clearFxTimers,
     showToast: timers.showToast,
     render,
   });

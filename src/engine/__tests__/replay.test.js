@@ -186,6 +186,31 @@ function testInvalidJsonPayloadThrows() {
   );
 }
 
+function testMalformedNestedStateThrows() {
+  const malformedPayload = JSON.stringify({
+    metadata: {
+      id: "bad-1",
+      date: "2026-01-01T00:00:00.000Z",
+      mapPreset: "CROSSROADS",
+      boardSize: 16,
+      players: [],
+      winnerTeamId: null,
+      totalTurns: 0,
+      isGameOver: false,
+    },
+    initialState: {
+      board: "corrupted",
+      size: 16,
+    },
+    steps: [],
+  });
+
+  assert.throws(
+    () => deserializeMatchHistoryFromJson(malformedPayload),
+    /Invalid HBC match history JSON: missing required fields/u,
+  );
+}
+
 describe("Phase 8: Match History & Visual Replay System (src/engine/replay.ts)", () => {
   describe("Algebraic Coordinate Conversion", () => {
     it(
@@ -225,6 +250,10 @@ describe("Phase 8: Match History & Visual Replay System (src/engine/replay.ts)",
     it(
       "throws descriptive error when deserializing invalid JSON payload",
       testInvalidJsonPayloadThrows,
+    );
+    it(
+      "rejects malformed nested board/state structures during JSON deserialization",
+      testMalformedNestedStateThrows,
     );
   });
 });

@@ -10,8 +10,20 @@ import {
   isOpponentCounterReady,
   pickFirstExecutableAction,
 } from "./aiHeuristics.js";
-import { getCandidateSkills, scoreStandardSkillBonus } from "./aiSkills.js";
+import {
+  collectSkillMoveLists,
+  getCandidateSkills,
+  scoreStandardSkillBonus,
+} from "./aiSkills.js";
 import { selectPioneerMove } from "./aiPioneer.js";
+
+const DEFAULT_MINIMAX_BUDGET_MS = 280;
+
+function nowMs() {
+  return typeof globalThis.performance?.now === "function"
+    ? globalThis.performance.now()
+    : Date.now();
+}
 
 function evaluateTerminalScore(state, aiTeamId) {
   if (state.winnerTeamId === aiTeamId) return 10000;
@@ -25,9 +37,15 @@ function buildMaximizingMoves(state, activePlayer, activePlayerId) {
     : ["NONE"];
   if (candidateSkills.length === 0) candidateSkills.push("NONE");
 
+  const { standardCoords, pierceCoords } = collectSkillMoveLists(
+    state,
+    activePlayerId,
+    candidateSkills,
+  );
   const moves = [];
   for (const sk of candidateSkills) {
-    for (const coord of getLegalMoves(state, activePlayerId, sk)) {
+    const coords = sk === "PIERCE" ? pierceCoords : standardCoords;
+    for (const coord of coords) {
       moves.push({
         type: "PLACE_PIECE",
         playerId: activePlayerId,
@@ -55,20 +73,20 @@ function buildMinimizingMoves(state, activePlayerId) {
 }
 
 function searchPassBranch(ctx, nextIsMax) {
+  if (nowMs() >= ctx.deadline) {
+    return evaluateBoardState(ctx.state, ctx.aiPlayerId, ctx.aiTeamId);
+  }
   try {
     const { nextState } = dispatch(ctx.state, {
       type: "PASS_TURN",
       playerId: ctx.state.activePlayerId,
     });
-    return minimaxSearch(
-      nextState,
-      ctx.depth - 1,
-      ctx.alpha,
-      ctx.beta,
-      nextIsMax,
-      ctx.aiPlayerId,
-      ctx.aiTeamId,
-    );
+    return minimaxSearch({
+      ...ctx,
+      state: nextState,
+      depth: ctx.depth - 1,
+      isMaximizing: nextIsMax,
+    });
   } catch {
     return evaluateBoardState(ctx.state, ctx.aiPlayerId, ctx.aiTeamId);
   }
@@ -79,17 +97,17 @@ function searchBranchMoves(ctx, moves, isMaxNode) {
   let { alpha, beta } = ctx;
 
   for (const move of moves.slice(0, 8)) {
+    if (nowMs() >= ctx.deadline) break;
     try {
       const { nextState } = dispatch(ctx.state, move);
-      const ev = minimaxSearch(
-        nextState,
-        ctx.depth - 1,
+      const ev = minimaxSearch({
+        ...ctx,
+        state: nextState,
+        depth: ctx.depth - 1,
         alpha,
         beta,
-        nextState.activePlayerId === ctx.aiPlayerId,
-        ctx.aiPlayerId,
-        ctx.aiTeamId,
-      );
+        isMaximizing: nextState.activePlayerId === ctx.aiPlayerId,
+      });
       if (isMaxNode) {
         best = Math.max(best, ev);
         alpha = Math.max(alpha, ev);
@@ -109,16 +127,9 @@ function searchBranchMoves(ctx, moves, isMaxNode) {
     : best;
 }
 
-function minimaxSearch(
-  state,
-  depth,
-  alpha,
-  beta,
-  isMaximizing,
-  aiPlayerId,
-  aiTeamId,
-) {
-  if (depth <= 0 || state.isGameOver) {
+function minimaxSearch(params) {
+  const { state, depth, isMaximizing, aiPlayerId, aiTeamId, deadline } = params;
+  if (depth <= 0 || state.isGameOver || nowMs() >= deadline) {
     return evaluateBoardState(state, aiPlayerId, aiTeamId);
   }
 
@@ -127,24 +138,17 @@ function minimaxSearch(
     return evaluateBoardState(state, aiPlayerId, aiTeamId);
   }
 
-  const ctx = { state, depth, alpha, beta, aiPlayerId, aiTeamId };
   const moves = isMaximizing
     ? buildMaximizingMoves(state, activePlayer, state.activePlayerId)
     : buildMinimizingMoves(state, state.activePlayerId);
   if (moves.length === 0) {
-    return searchPassBranch(ctx, !isMaximizing);
+    return searchPassBranch(params, !isMaximizing);
   }
-  return searchBranchMoves(ctx, moves, isMaximizing);
+  return searchBranchMoves(params, moves, isMaximizing);
 }
 
-function scoreMinimaxCandidate(
-  sanitized,
-  player,
-  playerId,
-  coord,
-  skill,
-  isCounterReady,
-) {
+function scoreMinimaxCandidate(ctx) {
+  const { sanitized, player, playerId, coord, skill, isCounterReady } = ctx;
   const raycasts = collectAllRaycasts(
     sanitized.board,
     sanitized.size,
@@ -174,6 +178,7 @@ function scoreMinimaxCandidate(
     player.teamId,
     skill,
     isCounterReady,
+    raycasts,
   );
 
   return {
@@ -183,56 +188,53 @@ function scoreMinimaxCandidate(
   };
 }
 
-function buildMinimaxCandidates(
-  sanitized,
-  player,
-  playerId,
-  candidateSkills,
-  isCounterReady,
-) {
+function buildMinimaxCandidates(sanitized, player, playerId, skills, ready) {
   const scoredCandidates = [];
-  for (const skill of candidateSkills) {
-    for (const coord of getLegalMoves(sanitized, playerId, skill)) {
+  const { standardCoords, pierceCoords } = collectSkillMoveLists(
+    sanitized,
+    playerId,
+    skills,
+  );
+  for (const skill of skills) {
+    const coords = skill === "PIERCE" ? pierceCoords : standardCoords;
+    for (const coord of coords) {
       scoredCandidates.push(
-        scoreMinimaxCandidate(
+        scoreMinimaxCandidate({
           sanitized,
           player,
           playerId,
           coord,
           skill,
-          isCounterReady,
-        ),
+          isCounterReady: ready,
+        }),
       );
     }
   }
   return scoredCandidates;
 }
 
-function evaluateMinimaxBeam(
-  sanitized,
-  scoredCandidates,
-  depth,
-  playerId,
-  aiTeamId,
-) {
+function evaluateMinimaxBeam(sanitized, scoredCandidates, config) {
+  const { depth, playerId, aiTeamId, deadline } = config;
   scoredCandidates.sort((a, b) => b.heuristic1Ply - a.heuristic1Ply);
   const minimaxDecisions = [];
   let alpha = -Infinity;
 
   for (const candidate of scoredCandidates.slice(0, 16)) {
+    if (minimaxDecisions.length > 0 && nowMs() >= deadline) break;
     try {
       const { nextState } = dispatch(sanitized, candidate.action);
       const rawScore = nextState.isGameOver
         ? evaluateTerminalScore(nextState, aiTeamId)
-        : minimaxSearch(
-            nextState,
-            depth - 1,
+        : minimaxSearch({
+            state: nextState,
+            depth: depth - 1,
             alpha,
-            Infinity,
-            nextState.activePlayerId === playerId,
-            playerId,
+            beta: Infinity,
+            isMaximizing: nextState.activePlayerId === playerId,
+            aiPlayerId: playerId,
             aiTeamId,
-          );
+            deadline,
+          });
       const score = rawScore - candidate.riskPenalty;
       alpha = Math.max(alpha, score);
       minimaxDecisions.push({ action: candidate.action, score });
@@ -246,20 +248,23 @@ function evaluateMinimaxBeam(
 }
 
 /**
- * 2-ply Minimax depth search with Alpha-Beta pruning and trap risk modeling.
+ * 2-ply Minimax depth search with Alpha-Beta pruning, trap risk modeling,
+ * and a hard wall-clock budget guard (< 350ms specification).
  */
-export function selectBestMoveMinimax(state, playerId, depth = 2) {
-  if (state.isGameOver) {
-    return { type: "PASS_TURN", playerId };
-  }
+export function selectBestMoveMinimax(
+  state,
+  playerId,
+  depth = 2,
+  options = {},
+) {
+  if (state.isGameOver) return { type: "PASS_TURN", playerId };
 
+  const deadline = nowMs() + (options.budgetMs ?? DEFAULT_MINIMAX_BUDGET_MS);
   const sanitized = sanitizeForViewer(state, playerId);
   const player = sanitized.players.find((p) => p.id === playerId);
-  if (!player) {
-    return { type: "PASS_TURN", playerId };
-  }
+  if (!player) return { type: "PASS_TURN", playerId };
 
-  const isCounterReady = isOpponentCounterReady(state, player.teamId);
+  const isCounterReady = isOpponentCounterReady(sanitized, player.teamId);
   const candidateSkills = getCandidateSkills(player);
   const scoredCandidates = buildMinimaxCandidates(
     sanitized,
@@ -270,26 +275,22 @@ export function selectBestMoveMinimax(state, playerId, depth = 2) {
   );
 
   if (scoredCandidates.length > 0) {
-    const decisions = evaluateMinimaxBeam(
-      sanitized,
-      scoredCandidates,
+    const decisions = evaluateMinimaxBeam(sanitized, scoredCandidates, {
       depth,
       playerId,
-      player.teamId,
-    );
-    const chosen = pickFirstExecutableAction(state, decisions);
+      aiTeamId: player.teamId,
+      deadline,
+    });
+    const chosen = pickFirstExecutableAction(sanitized, decisions);
     if (chosen) return chosen;
   }
 
   const pioneer = selectPioneerMove(
-    state,
     sanitized,
     player,
     playerId,
     candidateSkills,
     true,
   );
-  if (pioneer) return pioneer;
-
-  return { type: "PASS_TURN", playerId };
+  return pioneer ?? { type: "PASS_TURN", playerId };
 }

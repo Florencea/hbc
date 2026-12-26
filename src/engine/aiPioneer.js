@@ -173,7 +173,6 @@ function scorePioneerTileDecisions(
 }
 
 export function selectPioneerMove(
-  state,
   sanitized,
   player,
   playerId,
@@ -213,5 +212,5 @@ export function selectPioneerMove(
   }
 
   pioneerDecisions.sort(compareDecisions);
-  return pickFirstExecutableAction(state, pioneerDecisions);
+  return pickFirstExecutableAction(sanitized, pioneerDecisions);
 }

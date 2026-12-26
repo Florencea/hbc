@@ -102,36 +102,70 @@ export function collectAllRaycasts(
   );
 }
 
+export function hasCaptureInDirection(
+  board,
+  boardSize,
+  startX,
+  startY,
+  dx,
+  dy,
+  attackerTeamId,
+  attackerSkillType,
+) {
+  let currX = startX + dx;
+  let currY = startY + dy;
+  let hasOpponent = false;
+
+  while (currX >= 0 && currX < boardSize && currY >= 0 && currY < boardSize) {
+    const piece = board[currY]?.[currX];
+    if (!piece) {
+      return false;
+    }
+    if (piece.teamId === attackerTeamId) {
+      return hasOpponent;
+    }
+    if (piece.skillType === "WALL" && attackerSkillType !== "PIERCE") {
+      return false;
+    }
+    hasOpponent = true;
+    currX += dx;
+    currY += dy;
+  }
+
+  return false;
+}
+
 export function getLegalMoves(state, playerId, skillType = "NONE") {
   if (state.isGameOver) return [];
   const player = state.players.find((p) => p.id === playerId);
   if (!player) return [];
 
   const legalMoves = [];
+  const { board, size, isDropPhase } = state;
+  const { dropZone, teamId } = player;
 
-  for (let y = 0; y < state.size; y++) {
-    for (let x = 0; x < state.size; x++) {
-      if (state.board[y]?.[x] !== null) continue;
+  for (let y = 0; y < size; y++) {
+    const row = board[y];
+    if (!row) continue;
+    for (let x = 0; x < size; x++) {
+      if (row[x] !== null) continue;
 
-      if (
-        state.isDropPhase &&
-        player.dropZone &&
-        !isWithinDropZone({ x, y }, player.dropZone)
-      ) {
+      if (isDropPhase && dropZone && !isWithinDropZone({ x, y }, dropZone)) {
         continue;
       }
 
-      const hasCapture = DIRECTIONS.some((direction) => {
-        const result = traceRay(
-          state.board,
-          state.size,
-          { x, y },
-          direction,
-          player.teamId,
+      const hasCapture = DIRECTIONS.some((direction) =>
+        hasCaptureInDirection(
+          board,
+          size,
+          x,
+          y,
+          direction.x,
+          direction.y,
+          teamId,
           skillType,
-        );
-        return result.capturedCoords.length > 0;
-      });
+        ),
+      );
 
       if (hasCapture) {
         legalMoves.push({ x, y });

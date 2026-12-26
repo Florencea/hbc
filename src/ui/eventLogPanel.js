@@ -76,6 +76,64 @@ function createEventItem(ev) {
   );
 }
 
+const MAX_VISIBLE_LOGS = 120;
+
+function trimExcessNodes(listEl) {
+  while (listEl.childElementCount > MAX_VISIBLE_LOGS) {
+    listEl.lastElementChild?.remove();
+  }
+}
+
+function canPrependIncrementally(prevLogs, nextLogs) {
+  if (
+    !prevLogs ||
+    prevLogs.length === 0 ||
+    nextLogs.length <= prevLogs.length
+  ) {
+    return false;
+  }
+  const delta = nextLogs.length - prevLogs.length;
+  return nextLogs[delta] === prevLogs[0];
+}
+
+function renderEventList(refs, prevLogs, eventLogs) {
+  refs.countOutput.textContent =
+    eventLogs.length > MAX_VISIBLE_LOGS
+      ? `顯示最近 ${MAX_VISIBLE_LOGS} / 共 ${eventLogs.length} 筆事件`
+      : `${eventLogs.length} 筆事件`;
+
+  if (eventLogs.length === 0) {
+    refs.emptyEl.hidden = false;
+    refs.listEl.hidden = true;
+    refs.listEl.replaceChildren();
+    return;
+  }
+
+  refs.emptyEl.hidden = true;
+  refs.listEl.hidden = false;
+
+  if (canPrependIncrementally(prevLogs, eventLogs)) {
+    const addedCount = Math.min(
+      eventLogs.length - prevLogs.length,
+      MAX_VISIBLE_LOGS,
+    );
+    const frag = document.createDocumentFragment();
+    for (let i = 0; i < addedCount; i++) {
+      frag.append(createEventItem(eventLogs[i]));
+    }
+    refs.listEl.prepend(frag);
+    trimExcessNodes(refs.listEl);
+    return;
+  }
+
+  const frag = document.createDocumentFragment();
+  const limit = Math.min(eventLogs.length, MAX_VISIBLE_LOGS);
+  for (let i = 0; i < limit; i++) {
+    frag.append(createEventItem(eventLogs[i]));
+  }
+  refs.listEl.replaceChildren(frag);
+}
+
 export function createEventLogPanel() {
   const countOutput = el("output", { className: "preset-desc" }, "0 筆事件");
   const listEl = el("ol", {
@@ -101,27 +159,14 @@ export function createEventLogPanel() {
     listEl,
   );
 
+  const refs = { countOutput, listEl, emptyEl };
   let lastLogsRef = null;
 
   function update(eventLogs) {
     if (eventLogs === lastLogsRef) return;
+    const prevLogs = lastLogsRef;
     lastLogsRef = eventLogs;
-
-    countOutput.textContent = `${eventLogs.length} 筆事件`;
-    if (eventLogs.length === 0) {
-      emptyEl.hidden = false;
-      listEl.hidden = true;
-      listEl.replaceChildren();
-      return;
-    }
-
-    emptyEl.hidden = true;
-    listEl.hidden = false;
-    const frag = document.createDocumentFragment();
-    for (const ev of eventLogs) {
-      frag.append(createEventItem(ev));
-    }
-    listEl.replaceChildren(frag);
+    renderEventList(refs, prevLogs, eventLogs);
   }
 
   return { element, update };

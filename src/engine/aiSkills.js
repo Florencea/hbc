@@ -1,10 +1,23 @@
 import { SKILL_SPECS } from "./constants.js";
+import { getLegalMoves } from "./raycast.js";
 import {
   ALL_SPECIAL_SKILLS,
   countEnemyOrNeutralIn3x3,
   isChokePoint,
   isEdgeCoord,
 } from "./aiHeuristics.js";
+
+export function collectSkillMoveLists(state, playerId, candidateSkills) {
+  const hasNonPierce = candidateSkills.some((sk) => sk !== "PIERCE");
+  const hasPierce = candidateSkills.includes("PIERCE");
+  const standardCoords = hasNonPierce
+    ? getLegalMoves(state, playerId, "NONE")
+    : [];
+  const pierceCoords = hasPierce
+    ? getLegalMoves(state, playerId, "PIERCE")
+    : [];
+  return { standardCoords, pierceCoords };
+}
 
 export function getCandidateSkills(player) {
   if (player.isForcedSpecial) {

@@ -40,6 +40,20 @@ export function getNextSelectedSkill(
   return currentSkill;
 }
 
+export function clearTransientFxState(state) {
+  state.flippingCoords = new Set();
+  state.poppingCoord = null;
+  state.isScreenShaking = false;
+  state.screenFlash = null;
+  state.floatingTexts = [];
+  state.blastWaves = [];
+  state.auraPulses = [];
+  state.shieldRipples = [];
+  state.pierceStrikes = [];
+  state.abyssVortices = [];
+  state.pioneerBridges = [];
+}
+
 export function createInitialAppState(initialGame) {
   return {
     selectedPreset: "CROSSROADS",

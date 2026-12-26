@@ -182,17 +182,14 @@ export function calculateRiskScore(
   friendlyTeamId,
   skill,
   isCounterReady,
+  precomputedRaycasts,
 ) {
   let riskPenalty = 0;
 
   if (isCounterReady && skill !== "PIERCE") {
-    const raycasts = collectAllRaycasts(
-      board,
-      size,
-      coord,
-      friendlyTeamId,
-      skill,
-    );
+    const raycasts =
+      precomputedRaycasts ??
+      collectAllRaycasts(board, size, coord, friendlyTeamId, skill);
     for (const r of raycasts) {
       if (
         r.capturedCoords.length > 2 &&

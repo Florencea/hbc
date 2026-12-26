@@ -35,37 +35,59 @@ function clearToast(ctx) {
   ctx.render();
 }
 
+function clearFxTimers(ctx) {
+  for (const id of ctx.fxTimers) clearTimeout(id);
+  ctx.fxTimers.clear();
+}
+
 function syncAiTimer(ctx, derived, runAiTurnNow) {
-  if (ctx.aiTimer !== null) {
-    clearTimeout(ctx.aiTimer);
-    ctx.aiTimer = null;
-  }
   const shouldScheduleAi =
     !ctx.isDestroyed() &&
+    !ctx.state.isReplayMode &&
     !ctx.state.gameState.isGameOver &&
     !ctx.state.isAnimating &&
     derived.isCurrentPlayerAi &&
     (ctx.state.gameMode !== "AI_VS_AI" || ctx.state.isAiPlaying);
 
+  const delayMs = ctx.state.aiSpeed === "FAST" ? 250 : 600;
+  const nextKey = shouldScheduleAi
+    ? `${ctx.state.gameState.currentTurn}:${ctx.state.gameState.activePlayerId}:${ctx.state.gameMode}:${delayMs}`
+    : "";
+
+  if (nextKey === ctx.aiScheduleKey) return;
+
+  if (ctx.aiTimer !== null) {
+    clearTimeout(ctx.aiTimer);
+    ctx.aiTimer = null;
+  }
+  ctx.aiScheduleKey = nextKey;
+
   if (!shouldScheduleAi) return;
 
-  const delayMs = ctx.state.aiSpeed === "FAST" ? 250 : 600;
   ctx.aiTimer = setTimeout(() => {
     ctx.aiTimer = null;
+    ctx.aiScheduleKey = "";
     if (!ctx.isDestroyed()) runAiTurnNow();
   }, delayMs);
 }
 
 function syncReplayTimer(ctx) {
-  if (ctx.replayTimer !== null) {
-    clearInterval(ctx.replayTimer);
-    ctx.replayTimer = null;
-  }
   const shouldAutoPlay =
     !ctx.isDestroyed() &&
     ctx.state.isReplayMode &&
     ctx.state.isReplayAutoPlaying &&
-    ctx.state.replaySession;
+    Boolean(ctx.state.replaySession);
+
+  const intervalMs = getReplayIntervalMs(ctx.state.replaySpeed);
+  const nextKey = shouldAutoPlay ? `${intervalMs}` : "";
+
+  if (nextKey === ctx.replayScheduleKey) return;
+
+  if (ctx.replayTimer !== null) {
+    clearInterval(ctx.replayTimer);
+    ctx.replayTimer = null;
+  }
+  ctx.replayScheduleKey = nextKey;
 
   if (!shouldAutoPlay) return;
 
@@ -78,15 +100,25 @@ function syncReplayTimer(ctx) {
       ctx.state.isReplayAutoPlaying = false;
     }
     ctx.render();
-  }, getReplayIntervalMs(ctx.state.replaySpeed));
+  }, intervalMs);
 }
 
 function clearAllTimers(ctx) {
-  if (ctx.toastTimer !== null) clearTimeout(ctx.toastTimer);
-  if (ctx.aiTimer !== null) clearTimeout(ctx.aiTimer);
-  if (ctx.replayTimer !== null) clearInterval(ctx.replayTimer);
-  for (const id of ctx.fxTimers) clearTimeout(id);
-  ctx.fxTimers.clear();
+  if (ctx.toastTimer !== null) {
+    clearTimeout(ctx.toastTimer);
+    ctx.toastTimer = null;
+  }
+  if (ctx.aiTimer !== null) {
+    clearTimeout(ctx.aiTimer);
+    ctx.aiTimer = null;
+  }
+  if (ctx.replayTimer !== null) {
+    clearInterval(ctx.replayTimer);
+    ctx.replayTimer = null;
+  }
+  ctx.aiScheduleKey = "";
+  ctx.replayScheduleKey = "";
+  clearFxTimers(ctx);
 }
 
 export function createTimerController({ state, isDestroyed, render }) {
@@ -96,12 +128,15 @@ export function createTimerController({ state, isDestroyed, render }) {
     render,
     toastTimer: null,
     aiTimer: null,
+    aiScheduleKey: "",
     replayTimer: null,
+    replayScheduleKey: "",
     fxTimers: new Set(),
   };
 
   return {
     scheduleFx: (fn, ms) => scheduleFxTimer(ctx, fn, ms),
+    clearFxTimers: () => clearFxTimers(ctx),
     showToast: (message, type = "error") => triggerToast(ctx, message, type),
     dismissToast: () => clearToast(ctx),
     syncTimers: (derived, runAiTurnNow) => {

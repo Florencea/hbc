@@ -1,4 +1,4 @@
-import { collectAllRaycasts, getLegalMoves } from "./raycast.js";
+import { collectAllRaycasts } from "./raycast.js";
 import { sanitizeForViewer } from "./sanitize.js";
 import {
   calculateRiskScore,
@@ -7,7 +7,11 @@ import {
   isOpponentCounterReady,
   pickFirstExecutableAction,
 } from "./aiHeuristics.js";
-import { getCandidateSkills, scoreStandardSkillBonus } from "./aiSkills.js";
+import {
+  collectSkillMoveLists,
+  getCandidateSkills,
+  scoreStandardSkillBonus,
+} from "./aiSkills.js";
 import { selectPioneerMove } from "./aiPioneer.js";
 import { selectBestMoveMinimax } from "./aiSearch.js";
 
@@ -20,14 +24,8 @@ export {
 export { isSuicidePioneerMove } from "./aiPioneer.js";
 export { selectBestMoveMinimax } from "./aiSearch.js";
 
-function scoreStandardCandidate(
-  sanitized,
-  player,
-  coord,
-  skill,
-  difficulty,
-  isCounterReady,
-) {
+function scoreStandardCandidate(ctx) {
+  const { sanitized, player, coord, skill, difficulty, isCounterReady } = ctx;
   const raycasts = collectAllRaycasts(
     sanitized.board,
     sanitized.size,
@@ -40,14 +38,11 @@ function scoreStandardCandidate(
     0,
   );
   const posWeight = getPositionalWeight(coord, sanitized.board, sanitized.size);
-
-  let score = captureCount * 10;
-  score +=
+  const basePos =
     difficulty === "EASY"
       ? posWeight * 0.2 + (Math.random() - 0.5) * 4
       : posWeight;
-
-  score += scoreStandardSkillBonus({
+  const skillBonus = scoreStandardSkillBonus({
     sanitized,
     player,
     coord,
@@ -57,18 +52,20 @@ function scoreStandardCandidate(
     posWeight,
     extended: true,
   });
+  const risk =
+    difficulty === "EASY"
+      ? 0
+      : calculateRiskScore(
+          sanitized.board,
+          sanitized.size,
+          coord,
+          player.teamId,
+          skill,
+          isCounterReady,
+          raycasts,
+        );
 
-  if (difficulty !== "EASY") {
-    score -= calculateRiskScore(
-      sanitized.board,
-      sanitized.size,
-      coord,
-      player.teamId,
-      skill,
-      isCounterReady,
-    );
-  }
-  return score;
+  return captureCount * 10 + basePos + skillBonus - risk;
 }
 
 function collectStandardDecisions(
@@ -80,16 +77,23 @@ function collectStandardDecisions(
   isCounterReady,
 ) {
   const candidateDecisions = [];
+  const { standardCoords, pierceCoords } = collectSkillMoveLists(
+    sanitized,
+    playerId,
+    candidateSkills,
+  );
+
   for (const skill of candidateSkills) {
-    for (const coord of getLegalMoves(sanitized, playerId, skill)) {
-      const score = scoreStandardCandidate(
+    const coords = skill === "PIERCE" ? pierceCoords : standardCoords;
+    for (const coord of coords) {
+      const score = scoreStandardCandidate({
         sanitized,
         player,
         coord,
         skill,
         difficulty,
         isCounterReady,
-      );
+      });
       candidateDecisions.push({
         action: { type: "PLACE_PIECE", playerId, coord, skillType: skill },
         score,
@@ -118,7 +122,7 @@ export function selectBestMove(state, playerId, difficulty = "MEDIUM") {
     return { type: "PASS_TURN", playerId };
   }
 
-  const isCounterReady = isOpponentCounterReady(state, player.teamId);
+  const isCounterReady = isOpponentCounterReady(sanitized, player.teamId);
   const candidateSkills = getCandidateSkills(player);
   const candidateDecisions = collectStandardDecisions(
     sanitized,
@@ -129,11 +133,10 @@ export function selectBestMove(state, playerId, difficulty = "MEDIUM") {
     isCounterReady,
   );
 
-  const chosen = pickFirstExecutableAction(state, candidateDecisions);
+  const chosen = pickFirstExecutableAction(sanitized, candidateDecisions);
   if (chosen) return chosen;
 
   const pioneer = selectPioneerMove(
-    state,
     sanitized,
     player,
     playerId,

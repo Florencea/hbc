@@ -105,6 +105,7 @@ function updatePlayerCards(views, state, derived) {
     isAnimating: state.isAnimating,
     effectiveSkill: derived.effectiveSkill,
     gameMode: state.gameMode,
+    aiDifficulty: state.aiDifficulty,
   });
 
   views.player2Card.update({
@@ -119,6 +120,7 @@ function updatePlayerCards(views, state, derived) {
     isAnimating: state.isAnimating,
     effectiveSkill: derived.effectiveSkill,
     gameMode: state.gameMode,
+    aiDifficulty: state.aiDifficulty,
   });
 }
 
@@ -173,5 +175,5 @@ export function updateArenaViews(views, state, derived) {
     neutralCount: derived.neutralCount,
   });
 
-  views.eventLogPanel.update(state.eventLogs);
+  views.eventLogPanel.update(derived.visibleEventLogs);
 }

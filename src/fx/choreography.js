@@ -83,7 +83,12 @@ async function handleBombTriggered(event, handlers, delay) {
 }
 
 async function handlePurifyPulse(event, handlers, delay) {
-  handlers.onPurifyPulse?.(event.coord, event.affectedCoords, event.teamId);
+  handlers.onPurifyPulse?.(
+    event.coord,
+    event.affectedCoords,
+    event.teamId,
+    event.remainingDuration,
+  );
   handlers.onAddFloatingText?.("救贖之光 淨化！", event.coord, "purify");
   playPurifySound();
   await delay(650);

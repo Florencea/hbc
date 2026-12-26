@@ -40,6 +40,7 @@ function buildCardHeader(teamId) {
 function buildAiFogBox(isTeam1) {
   const aiFogStatus = el("span", { className: "turn-badge" });
   const aiFogDesc = el("p", { className: "ai-fog-desc" });
+  const aiFogDifficulty = el("span", { className: "text-mono" }, "MEDIUM");
   const aiFogBox = el(
     "div",
     { className: "ai-fog-box", hidden: true },
@@ -59,10 +60,10 @@ function buildAiFogBox(isTeam1) {
       "div",
       { className: "ai-fog-footer" },
       el("span", null, "戰術策略：全域啟發式權重評估"),
-      el("span", { className: "text-mono" }, "MEDIUM"),
+      aiFogDifficulty,
     ),
   );
-  return { aiFogBox, aiFogStatus, aiFogDesc };
+  return { aiFogBox, aiFogStatus, aiFogDesc, aiFogDifficulty };
 }
 
 function updateCardHeader(refs, isTeam1, vm) {
@@ -83,6 +84,7 @@ function updateCardHeader(refs, isTeam1, vm) {
 function updateAiFogView(refs, isTeam1, vm) {
   refs.aiFogStatus.textContent = vm.isActive ? "即時運算中" : "待命狀態";
   setData(refs.aiFogStatus, "active", vm.isActive ? "true" : "false");
+  refs.aiFogDifficulty.textContent = vm.aiDifficulty ?? "MEDIUM";
   refs.aiFogDesc.textContent =
     vm.gameMode === "PVE" && !isTeam1
       ? "單人對戰模式：電腦戰略佈局與特技手牌均受戰爭迷霧嚴格保護，不公開顯示。"

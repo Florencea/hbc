@@ -5,6 +5,7 @@ import {
   selectBestMove,
 } from "../engine/index.js";
 import { formatErrorMessage } from "../ui/gameUiConstants.js";
+import { clearTransientFxState } from "./state.js";
 
 function nextReplaySpeed(current) {
   if (current === "0.5x") return "1x";
@@ -12,7 +13,10 @@ function nextReplaySpeed(current) {
   return "0.5x";
 }
 
-function openReplaySession(state, render, history, targetIndex) {
+function openReplaySession(ctx, history, targetIndex) {
+  const { state, clearFxTimers, render } = ctx;
+  clearFxTimers?.();
+  clearTransientFxState(state);
   const session = createReplaySession(
     history,
     targetIndex ?? history.steps.length - 1,
@@ -31,17 +35,13 @@ function jumpReplayStep(state, render, index) {
   render();
 }
 
-function createReplayController({ state, matchTracker, render }) {
+function createReplayController(ctx) {
+  const { state, matchTracker, render } = ctx;
   return {
     openReplay: (targetIndex) =>
-      openReplaySession(state, render, matchTracker.getHistory(), targetIndex),
+      openReplaySession(ctx, matchTracker.getHistory(), targetIndex),
     importReplayHistory: (importedHistory) =>
-      openReplaySession(
-        state,
-        render,
-        importedHistory,
-        importedHistory.steps.length - 1,
-      ),
+      openReplaySession(ctx, importedHistory, importedHistory.steps.length - 1),
     exitReplay: () => {
       state.isReplayAutoPlaying = false;
       state.isReplayMode = false;
@@ -83,6 +83,7 @@ function executeAiTurn(ctx) {
   const { state, computeDerived, executeEventChoreography, showToast } = ctx;
   const derived = computeDerived();
   if (
+    state.isReplayMode ||
     state.gameState.isGameOver ||
     state.isAnimating ||
     !derived.isCurrentPlayerAi
@@ -90,13 +91,11 @@ function executeAiTurn(ctx) {
     return;
   }
   try {
-    const action =
-      derived.aiAction ??
-      selectBestMove(
-        state.gameState,
-        state.gameState.activePlayerId,
-        state.aiDifficulty,
-      );
+    const action = selectBestMove(
+      state.gameState,
+      state.gameState.activePlayerId,
+      state.aiDifficulty,
+    );
     const { nextState, events } = dispatch(state.gameState, action);
     void executeEventChoreography(nextState, events, action);
   } catch (err) {
@@ -180,8 +179,10 @@ function executePassTurn(ctx) {
 }
 
 function executeResetWithPreset(ctx, preset, notify) {
-  const { state, matchTracker, showToast, render } = ctx;
+  const { state, matchTracker, clearFxTimers, showToast, render } = ctx;
   if (state.isAnimating) return;
+  clearFxTimers?.();
+  clearTransientFxState(state);
   state.selectedPreset = preset;
   const nextInit = createInitialGame({ mapPreset: preset, boardSize: 16 });
   state.gameState = nextInit.state;

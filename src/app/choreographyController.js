@@ -1,76 +1,13 @@
+import {
+  projectAreaCapture,
+  projectPieceFlipped,
+  projectPiecePlaced,
+  projectPieceRevealed,
+  projectPurifyPulse,
+} from "../engine/index.js";
+import { cloneBoard } from "../engine/pipelineState.js";
 import { playEvents } from "../fx/choreography.js";
 import { createId, getNextSelectedSkill } from "./state.js";
-
-function cloneBoard(board) {
-  return board.map((row) => row.map((cell) => (cell ? { ...cell } : null)));
-}
-
-function placePieceOnBoard(board, pos, piece) {
-  return board.map((row, rY) =>
-    row.map((cell, rX) => (rX === pos.x && rY === pos.y ? { ...piece } : cell)),
-  );
-}
-
-function revealPieceOnBoard(board, pos, skillType) {
-  return board.map((row, rY) =>
-    row.map((cell, rX) =>
-      rX === pos.x && rY === pos.y && cell
-        ? { ...cell, skillType, isRevealed: true }
-        : cell,
-    ),
-  );
-}
-
-function flipPieceOnBoard(board, pos, toTeamId) {
-  return board.map((row, rY) =>
-    row.map((cell, rX) =>
-      rX === pos.x && rY === pos.y && cell
-        ? {
-            ...cell,
-            teamId: toTeamId,
-            skillType: cell.skillType === "BOMB" ? cell.skillType : "NONE",
-            duration: undefined,
-            isRevealed: true,
-          }
-        : cell,
-    ),
-  );
-}
-
-function applyAreaCapture(board, coordSet, teamId) {
-  return board.map((row, rY) =>
-    row.map((cell, rX) => {
-      if (!coordSet.has(`${rX},${rY}`) || !cell) {
-        return cell;
-      }
-      if (cell.skillType === "PIERCE") {
-        return { ...cell, isRevealed: true };
-      }
-      return {
-        ...cell,
-        teamId,
-        skillType: cell.skillType === "BOMB" ? cell.skillType : "NONE",
-        duration: undefined,
-        isRevealed: true,
-      };
-    }),
-  );
-}
-
-function applyPurifyOnBoard(board, affectedSet, teamId) {
-  return board.map((row, rY) =>
-    row.map((cell, rX) => {
-      if (!affectedSet.has(`${rX},${rY}`) || !cell) {
-        return cell;
-      }
-      const nextSkill =
-        cell.skillType === "BOMB" || cell.skillType === "COUNTER"
-          ? "NONE"
-          : cell.skillType;
-      return { ...cell, teamId, skillType: nextSkill, isRevealed: true };
-    }),
-  );
-}
 
 function findClosestAlly(board, pos, teamId) {
   let closest = null;
@@ -115,12 +52,12 @@ function createPlacementHandlers(ctx) {
 
   return {
     onPiecePlaced: (pos, piece) => {
-      ctx.updateBoard((board) => placePieceOnBoard(board, pos, piece));
+      ctx.updateBoard((board) => projectPiecePlaced(board, pos, piece));
       triggerPop(pos);
     },
     onPioneerPlaced: (pos, piece) => {
       const next = ctx.updateBoard((board) =>
-        placePieceOnBoard(board, pos, piece),
+        projectPiecePlaced(board, pos, piece),
       );
       triggerPop(pos);
       const closest = findClosestAlly(next, pos, piece.teamId);
@@ -129,10 +66,10 @@ function createPlacementHandlers(ctx) {
       }
     },
     onPieceRevealed: (pos, skillType) => {
-      ctx.updateBoard((board) => revealPieceOnBoard(board, pos, skillType));
+      ctx.updateBoard((board) => projectPieceRevealed(board, pos, skillType));
     },
     onPieceFlip: (pos, toTeamId) => {
-      ctx.updateBoard((board) => flipPieceOnBoard(board, pos, toTeamId));
+      ctx.updateBoard((board) => projectPieceFlipped(board, pos, toTeamId));
       const key = `${pos.x},${pos.y}`;
       ctx.state.flippingCoords = new Set([...ctx.state.flippingCoords, key]);
       ctx.render();
@@ -155,24 +92,30 @@ function createCombatHandlers(ctx) {
       pushTimedFx(ctx, "pierceStrikes", { coord: pos }, 600);
     },
     onCounterTriggered: (center, reversedCoords, defenderTeamId) => {
-      const reversedSet = new Set([
-        ...reversedCoords.map((c) => `${c.x},${c.y}`),
-        `${center.x},${center.y}`,
-      ]);
       ctx.updateBoard((board) =>
-        applyAreaCapture(board, reversedSet, defenderTeamId),
+        projectAreaCapture(board, [...reversedCoords, center], defenderTeamId, {
+          clearCenter: center,
+        }),
       );
       pushTimedFx(ctx, "abyssVortices", { center, reversedCoords }, 750);
     },
     onBombTriggered: (center, blastCoords, teamId) => {
-      const blastSet = new Set(blastCoords.map((c) => `${c.x},${c.y}`));
-      ctx.updateBoard((board) => applyAreaCapture(board, blastSet, teamId));
+      ctx.updateBoard((board) =>
+        projectAreaCapture(board, blastCoords, teamId, {
+          clearCenter: center,
+        }),
+      );
       pushTimedFx(ctx, "blastWaves", { center }, 700);
     },
-    onPurifyPulse: (center, affectedCoords, teamId) => {
-      const affectedSet = new Set(affectedCoords.map((c) => `${c.x},${c.y}`));
+    onPurifyPulse: (center, affectedCoords, teamId, remainingDuration) => {
       ctx.updateBoard((board) =>
-        applyPurifyOnBoard(board, affectedSet, teamId),
+        projectPurifyPulse(
+          board,
+          affectedCoords,
+          teamId,
+          center,
+          remainingDuration,
+        ),
       );
       pushTimedFx(ctx, "auraPulses", { center }, 750);
     },

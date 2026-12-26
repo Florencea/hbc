@@ -1,4 +1,4 @@
-import { coordToAlgebraic } from "../engine/replay.js";
+import { coordToAlgebraic } from "../engine/replayNotation.js";
 import { el } from "./dom.js";
 
 const SKILL_NAMES = Object.freeze({

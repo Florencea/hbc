@@ -120,7 +120,7 @@ function updateEmptyCellContent(ref, vm, flags) {
   }
 }
 
-export function createCellRef(coord, stateRef, actions, signal) {
+export function createCellRef(coord) {
   const { x, y } = coord;
   const colChar = String.fromCodePoint(65 + x);
   const cellLabel = `${colChar}${y + 1}`;
@@ -131,31 +131,9 @@ export function createCellRef(coord, stateRef, actions, signal) {
     className: "board-cell",
     "aria-label": `棋格 ${cellLabel}`,
     dataset: {
+      x,
+      y,
       checker: (x + y) % 2 === 0 ? "even" : "odd",
-    },
-    signal,
-    on: {
-      mouseenter: () => {
-        const vm = stateRef.latestVm;
-        if (
-          vm &&
-          !vm.isAnimating &&
-          !vm.isCurrentPlayerAi &&
-          vm.standardMoveSet.has(key)
-        ) {
-          actions.setHoveredCoord(coord);
-        }
-      },
-      mouseleave: () => {
-        const vm = stateRef.latestVm;
-        if (vm?.hoveredCoord?.x === x && vm.hoveredCoord.y === y) {
-          actions.setHoveredCoord(null);
-        }
-      },
-      click: () => {
-        actions.setHoveredCoord(null);
-        actions.onCellClick(coord);
-      },
     },
   });
 

@@ -1,19 +1,28 @@
 import {
   collectAllRaycasts,
   getAvailableMoves,
+  sanitizeEventsForViewer,
   sanitizeForViewer,
-  selectBestMove,
 } from "../engine/index.js";
 import { FORCED_SPECIAL_PRIORITY } from "./state.js";
 
+function createMemoSlot() {
+  let lastDeps = null;
+  let lastValue = null;
+  return (deps, compute) => {
+    if (lastDeps && deps.every((dep, idx) => dep === lastDeps[idx])) {
+      return lastValue;
+    }
+    lastDeps = deps;
+    lastValue = compute();
+    return lastValue;
+  };
+}
+
 function countSpecials(player) {
-  return (
-    (player?.hand.WALL ?? 0) +
-    (player?.hand.PIERCE ?? 0) +
-    (player?.hand.BOMB ?? 0) +
-    (player?.hand.PURIFY ?? 0) +
-    (player?.hand.COUNTER ?? 0)
-  );
+  if (!player) return 0;
+  const { WALL, PIERCE, BOMB, PURIFY, COUNTER } = player.hand;
+  return WALL + PIERCE + BOMB + PURIFY + COUNTER;
 }
 
 function countBoardPieces(board) {
@@ -31,42 +40,8 @@ function countBoardPieces(board) {
   return { neutralCount, team1Count, team2Count };
 }
 
-function resolveCachedAiAction(cache, state, isCurrentPlayerAi) {
-  if (
-    cache.gameState === state.gameState &&
-    cache.isCurrentPlayerAi === isCurrentPlayerAi &&
-    cache.aiDifficulty === state.aiDifficulty
-  ) {
-    return cache.action;
-  }
-
-  cache.gameState = state.gameState;
-  cache.isCurrentPlayerAi = isCurrentPlayerAi;
-  cache.aiDifficulty = state.aiDifficulty;
-
-  if (state.gameState.isGameOver || !isCurrentPlayerAi) {
-    cache.action = null;
-    return null;
-  }
-
-  try {
-    cache.action = selectBestMove(
-      state.gameState,
-      state.gameState.activePlayerId,
-      state.aiDifficulty,
-    );
-  } catch {
-    cache.action = null;
-  }
-  return cache.action;
-}
-
-function resolveEffectiveSkill(state, activePlayer, isCurrentPlayerAi, action) {
-  if (isCurrentPlayerAi) {
-    return action?.type === "PLACE_PIECE"
-      ? (action.skillType ?? "NONE")
-      : "NONE";
-  }
+function resolveEffectiveSkill(state, activePlayer, isCurrentPlayerAi) {
+  if (isCurrentPlayerAi) return "NONE";
   if (activePlayer?.isForcedSpecial === true) {
     if (
       state.selectedSkill !== "NONE" &&
@@ -82,33 +57,23 @@ function resolveEffectiveSkill(state, activePlayer, isCurrentPlayerAi, action) {
 }
 
 function resolveCurrentBoard(state, displayedState, replayState, viewerTeamId) {
-  if (replayState) {
-    return replayState.board;
-  }
-  if (!state.intermediateBoard) {
-    return displayedState.board;
-  }
+  if (replayState) return replayState.board;
+  if (!state.intermediateBoard) return displayedState.board;
   if (state.isGodMode && state.gameMode !== "PVE") {
     return state.intermediateBoard;
   }
   return state.intermediateBoard.map((row) =>
     row.map((piece) => {
       if (!piece) return null;
-      if (piece.isRevealed || piece.teamId === viewerTeamId) {
-        return piece;
-      }
+      if (piece.isRevealed || piece.teamId === viewerTeamId) return piece;
       return { ...piece, skillType: "NONE" };
     }),
   );
 }
 
-function computePreviewCapturedSet({
-  state,
-  currentBoard,
-  activePlayer,
-  effectiveSkill,
-  standardMoveSet,
-}) {
+function computePreviewCapturedSet(ctx) {
+  const { state, currentBoard, activePlayer, effectiveSkill, standardMoveSet } =
+    ctx;
   const previewCapturedSet = new Set();
   const canPreview =
     !state.isReplayMode &&
@@ -118,14 +83,9 @@ function computePreviewCapturedSet({
     !(state.gameMode === "PVE" && state.gameState.activePlayerId === 2) &&
     state.gameMode !== "AI_VS_AI";
 
-  if (!canPreview) {
-    return previewCapturedSet;
-  }
-
+  if (!canPreview) return previewCapturedSet;
   const hoverKey = `${state.hoveredCoord.x},${state.hoveredCoord.y}`;
-  if (!standardMoveSet.has(hoverKey)) {
-    return previewCapturedSet;
-  }
+  if (!standardMoveSet.has(hoverKey)) return previewCapturedSet;
 
   const raycasts = collectAllRaycasts(
     currentBoard,
@@ -135,64 +95,18 @@ function computePreviewCapturedSet({
     effectiveSkill,
   );
   for (const r of raycasts) {
-    for (const c of r.capturedCoords) {
-      previewCapturedSet.add(`${c.x},${c.y}`);
-    }
+    for (const c of r.capturedCoords) previewCapturedSet.add(`${c.x},${c.y}`);
   }
   return previewCapturedSet;
 }
 
-function resolveDisplayedState(state) {
-  if (state.gameMode === "PVE") {
-    return sanitizeForViewer(state.gameState, 1);
-  }
-  if (state.isGodMode) {
-    return state.gameState;
-  }
-  return sanitizeForViewer(state.gameState, state.gameState.activePlayerId);
-}
-
-function resolveMoveOverlay({
-  state,
-  displayedState,
-  currentBoard,
-  activePlayer,
-  effectiveSkill,
-}) {
-  const availableMoves =
-    state.isReplayMode ||
-    (state.gameMode === "PVE" && state.gameState.activePlayerId === 2)
-      ? { standardMoves: [], pioneerMoves: [], isPioneerActive: false }
-      : getAvailableMoves(
-          displayedState,
-          state.gameState.activePlayerId,
-          effectiveSkill,
-        );
-
-  const standardMoveSet = new Set(
-    availableMoves.standardMoves.map((m) => `${m.x},${m.y}`),
-  );
-  const pioneerMoveSet = new Set(
-    availableMoves.pioneerMoves.map((m) => `${m.x},${m.y}`),
-  );
-  const previewCapturedSet = computePreviewCapturedSet({
-    state,
-    currentBoard,
-    activePlayer,
-    effectiveSkill,
-    standardMoveSet,
-  });
-
-  return {
-    availableMoves,
-    standardMoveSet,
-    pioneerMoveSet,
-    previewCapturedSet,
-  };
-}
-
-function buildBoardDerived(state, activePlayer, effectiveSkill) {
-  const displayedState = resolveDisplayedState(state);
+function computeBoardLayer(state, activePlayer) {
+  const displayedState =
+    state.gameMode === "PVE"
+      ? sanitizeForViewer(state.gameState, 1)
+      : state.isGodMode
+        ? state.gameState
+        : sanitizeForViewer(state.gameState, state.gameState.activePlayerId);
   const viewerTeamId =
     state.gameMode === "PVE" ? 1 : (activePlayer?.teamId ?? 1);
   const replayState =
@@ -210,6 +124,7 @@ function buildBoardDerived(state, activePlayer, effectiveSkill) {
   const player2 = effectiveDisplayedState.players.find((p) => p.teamId === 2);
 
   return {
+    displayedState,
     viewerTeamId,
     currentBoard,
     effectiveDisplayedState,
@@ -217,60 +132,164 @@ function buildBoardDerived(state, activePlayer, effectiveSkill) {
     player2,
     player1SpecialsCount: countSpecials(player1),
     player2SpecialsCount: countSpecials(player2),
-    ...resolveMoveOverlay({
-      state,
-      displayedState,
-      currentBoard,
-      activePlayer,
-      effectiveSkill,
-    }),
     ...countBoardPieces(currentBoard),
   };
 }
 
-export function createDerivedSelector() {
-  const aiCache = {
-    gameState: null,
-    isCurrentPlayerAi: false,
-    aiDifficulty: "",
-    action: null,
+function computeMovesLayer(state, displayedState, effectiveSkill) {
+  const availableMoves =
+    state.isReplayMode ||
+    (state.gameMode === "PVE" && state.gameState.activePlayerId === 2)
+      ? { standardMoves: [], pioneerMoves: [], isPioneerActive: false }
+      : getAvailableMoves(
+          displayedState,
+          state.gameState.activePlayerId,
+          effectiveSkill,
+        );
+
+  return {
+    availableMoves,
+    standardMoveSet: new Set(
+      availableMoves.standardMoves.map((m) => `${m.x},${m.y}`),
+    ),
+    pioneerMoveSet: new Set(
+      availableMoves.pioneerMoves.map((m) => `${m.x},${m.y}`),
+    ),
   };
+}
 
-  return function computeDerived(state) {
-    const activePlayer = state.gameState.players.find(
-      (p) => p.id === state.gameState.activePlayerId,
-    );
-    const isCurrentPlayerAi =
-      state.gameMode === "AI_VS_AI" ||
-      (state.gameMode === "PVE" && state.gameState.activePlayerId === 2);
-    const isPlayer1Ai = state.gameMode === "AI_VS_AI";
-    const isPlayer2Ai =
-      state.gameMode === "PVE" || state.gameMode === "AI_VS_AI";
-    const isHumanTurn =
-      state.gameMode === "PVP" ||
-      (state.gameMode === "PVE" && state.gameState.activePlayerId === 1);
-    const aiAction = resolveCachedAiAction(aiCache, state, isCurrentPlayerAi);
-    const effectiveSkill = resolveEffectiveSkill(
-      state,
-      activePlayer,
-      isCurrentPlayerAi,
-      aiAction,
-    );
-    const effectiveDropZone =
-      state.gameMode === "PVE"
-        ? state.gameState.players.find((p) => p.teamId === 1)?.dropZone
-        : activePlayer?.dropZone;
+function computeTurnFlags(state) {
+  const { gameState, gameMode } = state;
+  const activePlayer = gameState.players.find(
+    (p) => p.id === gameState.activePlayerId,
+  );
+  const isCurrentPlayerAi =
+    gameMode === "AI_VS_AI" ||
+    (gameMode === "PVE" && gameState.activePlayerId === 2);
+  const isPlayer1Ai = gameMode === "AI_VS_AI";
+  const isPlayer2Ai = gameMode === "PVE" || gameMode === "AI_VS_AI";
+  const isHumanTurn =
+    gameMode === "PVP" ||
+    (gameMode === "PVE" && gameState.activePlayerId === 1);
+  const effectiveSkill = resolveEffectiveSkill(
+    state,
+    activePlayer,
+    isCurrentPlayerAi,
+  );
+  const effectiveDropZone =
+    gameMode === "PVE"
+      ? gameState.players.find((p) => p.teamId === 1)?.dropZone
+      : activePlayer?.dropZone;
+  return {
+    activePlayer,
+    isCurrentPlayerAi,
+    isPlayer1Ai,
+    isPlayer2Ai,
+    isHumanTurn,
+    effectiveSkill,
+    effectiveDropZone,
+  };
+}
 
-    return {
-      activePlayer,
-      isCurrentPlayerAi,
-      isPlayer1Ai,
-      isPlayer2Ai,
-      isHumanTurn,
-      aiAction,
+function selectBoardAndEvents(slots, state, flags) {
+  const boardLayer = slots.board(
+    [
+      state.gameState,
+      state.gameMode,
+      state.isGodMode,
+      state.isReplayMode,
+      state.replaySession,
+      state.replayIndex,
+      state.replayViewerId,
+      state.intermediateBoard,
+    ],
+    () => computeBoardLayer(state, flags.activePlayer),
+  );
+  const isUnmasked = state.isGodMode && state.gameMode !== "PVE";
+  const viewerId =
+    state.gameMode === "PVE" ? 1 : state.gameState.activePlayerId;
+  const visibleEventLogs = slots.events(
+    [state.eventLogs, state.gameState.players, isUnmasked, viewerId],
+    () =>
+      isUnmasked
+        ? state.eventLogs
+        : sanitizeEventsForViewer(
+            state.eventLogs,
+            state.gameState.players,
+            viewerId,
+          ),
+  );
+  return { boardLayer, visibleEventLogs };
+}
+
+function selectMovesAndPreview(slots, state, flags, boardLayer) {
+  const { displayedState, currentBoard } = boardLayer;
+  const { effectiveSkill, activePlayer } = flags;
+  const movesLayer = slots.moves(
+    [
+      displayedState,
+      state.isReplayMode,
+      state.gameMode,
+      state.gameState.activePlayerId,
       effectiveSkill,
-      effectiveDropZone,
-      ...buildBoardDerived(state, activePlayer, effectiveSkill),
-    };
+    ],
+    () => computeMovesLayer(state, displayedState, effectiveSkill),
+  );
+  const { standardMoveSet } = movesLayer;
+  const previewCapturedSet = slots.preview(
+    [
+      currentBoard,
+      state.hoveredCoord?.x ?? -1,
+      state.hoveredCoord?.y ?? -1,
+      effectiveSkill,
+      state.isAnimating,
+      state.isReplayMode,
+      state.gameMode,
+      state.gameState.activePlayerId,
+      state.gameState.isGameOver,
+      standardMoveSet,
+    ],
+    () =>
+      computePreviewCapturedSet({
+        state,
+        currentBoard,
+        activePlayer,
+        effectiveSkill,
+        standardMoveSet,
+      }),
+  );
+  return { movesLayer, previewCapturedSet };
+}
+
+function evaluateDerived(slots, state) {
+  const flags = computeTurnFlags(state);
+  const { boardLayer, visibleEventLogs } = selectBoardAndEvents(
+    slots,
+    state,
+    flags,
+  );
+  const { movesLayer, previewCapturedSet } = selectMovesAndPreview(
+    slots,
+    state,
+    flags,
+    boardLayer,
+  );
+  return {
+    ...flags,
+    visibleEventLogs,
+    ...boardLayer,
+    ...movesLayer,
+    previewCapturedSet,
   };
+}
+
+export function createDerivedSelector() {
+  const slots = {
+    board: createMemoSlot(),
+    events: createMemoSlot(),
+    moves: createMemoSlot(),
+    preview: createMemoSlot(),
+  };
+
+  return (state) => evaluateDerived(slots, state);
 }

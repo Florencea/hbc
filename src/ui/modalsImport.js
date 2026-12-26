@@ -1,10 +1,14 @@
-import {
-  deserializeMatchHistoryFromJson,
-  parseHbcPgn,
-  replayMatchActions,
-} from "../engine/replay.js";
+import { parseHbcPgn } from "../engine/replayNotation.js";
+import { replayMatchActions } from "../engine/replaySession.js";
 import { closeDialogSmoothly, el } from "./dom.js";
 import { createDialogCloseButton, wireNativeDialog } from "./modalsCommon.js";
+
+let replayModulePromise = null;
+
+function loadReplayModule() {
+  replayModulePromise ??= import("../engine/replay.js");
+  return replayModulePromise;
+}
 
 async function handleFileUpload(event, textarea, errorBox) {
   const file = event.currentTarget.files?.[0];
@@ -18,7 +22,7 @@ async function handleFileUpload(event, textarea, errorBox) {
   }
 }
 
-function processImportText(textarea, errorBox, dialog, actions) {
+async function processImportText(textarea, errorBox, dialog, actions) {
   errorBox.hidden = true;
   const trimmed = textarea.value.trim();
   if (!trimmed) {
@@ -29,6 +33,7 @@ function processImportText(textarea, errorBox, dialog, actions) {
 
   try {
     if (trimmed.startsWith("{")) {
+      const { deserializeMatchHistoryFromJson } = await loadReplayModule();
       const history = deserializeMatchHistoryFromJson(trimmed);
       actions.onImportSuccess(history);
       actions.onShowToast("已成功載入 JSON 棋譜！", "success");
@@ -163,6 +168,17 @@ function buildImportBody(inputs) {
   ];
 }
 
+function syncImportModalOpen(dialog, errorBox, isOpen) {
+  if (isOpen) {
+    if (!dialog.open) {
+      errorBox.hidden = true;
+      dialog.showModal();
+    }
+  } else if (dialog.open) {
+    void closeDialogSmoothly(dialog);
+  }
+}
+
 export function createImportModal(actions, signal) {
   const inputs = buildImportInputs(signal);
   let dialog = null;
@@ -191,7 +207,12 @@ export function createImportModal(actions, signal) {
     buildImportFooter(
       getDialog,
       () => {
-        processImportText(inputs.textarea, inputs.errorBox, dialog, actions);
+        void processImportText(
+          inputs.textarea,
+          inputs.errorBox,
+          dialog,
+          actions,
+        );
       },
       signal,
     ),
@@ -199,16 +220,10 @@ export function createImportModal(actions, signal) {
 
   wireNativeDialog(dialog, actions.onClose, signal);
 
-  function update(vm) {
-    if (vm.isOpen) {
-      if (!dialog.open) {
-        inputs.errorBox.hidden = true;
-        dialog.showModal();
-      }
-    } else if (dialog.open) {
-      void closeDialogSmoothly(dialog);
-    }
-  }
-
-  return { element: dialog, update };
+  return {
+    element: dialog,
+    update(vm) {
+      syncImportModalOpen(dialog, inputs.errorBox, vm.isOpen);
+    },
+  };
 }

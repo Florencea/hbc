@@ -1,4 +1,4 @@
-import { z } from "zod";
+import * as z from "zod/mini";
 
 export {
   coordToAlgebraic,
@@ -39,49 +39,145 @@ export function serializeMatchHistoryToJson(history) {
   return JSON.stringify(history, jsonInfinityReplacer, 2);
 }
 
+const MapPresetSchema = z.enum(["CROSSROADS", "ARCHIPELAGO", "TRENCHES"]);
+const SkillTypeSchema = z.enum([
+  "NONE",
+  "WALL",
+  "PIERCE",
+  "BOMB",
+  "PURIFY",
+  "COUNTER",
+]);
+
+const NonNegativeIntSchema = z.int().check(z.refine((n) => n >= 0));
+const InfinityOrNonNegativeIntSchema = z.custom(
+  (val) =>
+    val === Infinity ||
+    (typeof val === "number" && Number.isInteger(val) && val >= 0),
+);
+
+const CoordSchema = z.object({
+  x: NonNegativeIntSchema,
+  y: NonNegativeIntSchema,
+});
+
+const PieceSchema = z.object({
+  teamId: NonNegativeIntSchema,
+  playerId: NonNegativeIntSchema,
+  skillType: SkillTypeSchema,
+  isRevealed: z.boolean(),
+  duration: z.optional(NonNegativeIntSchema),
+});
+
+const DropZoneSchema = z.object({
+  center: CoordSchema,
+  radius: NonNegativeIntSchema,
+});
+
+const HandRecordSchema = z.object({
+  NONE: InfinityOrNonNegativeIntSchema,
+  WALL: NonNegativeIntSchema,
+  PIERCE: NonNegativeIntSchema,
+  BOMB: NonNegativeIntSchema,
+  PURIFY: NonNegativeIntSchema,
+  COUNTER: NonNegativeIntSchema,
+});
+
+const ChargeRecordSchema = z.object({
+  NONE: NonNegativeIntSchema,
+  WALL: NonNegativeIntSchema,
+  PIERCE: NonNegativeIntSchema,
+  BOMB: NonNegativeIntSchema,
+  PURIFY: NonNegativeIntSchema,
+  COUNTER: NonNegativeIntSchema,
+});
+
+const PlayerSchema = z.object({
+  id: z.int(),
+  teamId: NonNegativeIntSchema,
+  name: z.string(),
+  hand: HandRecordSchema,
+  charge: ChargeRecordSchema,
+  isForcedSpecial: z.boolean(),
+  dropZone: z.optional(DropZoneSchema),
+});
+
+function hasValidBoardDimensions(state) {
+  return (
+    state.size > 0 &&
+    state.board.length === state.size &&
+    state.board.every((row) => row.length === state.size)
+  );
+}
+
+const GameStateSchema = z
+  .object({
+    board: z.array(z.array(z.nullable(PieceSchema))),
+    size: NonNegativeIntSchema,
+    currentTurn: z.int(),
+    activePlayerId: z.int(),
+    players: z.array(PlayerSchema),
+    isGameOver: z.boolean(),
+    winnerTeamId: z.nullable(z.int()),
+    mapPreset: MapPresetSchema,
+    isDropPhase: z.boolean(),
+    dropTurnsRemaining: NonNegativeIntSchema,
+    consecutivePasses: z.optional(NonNegativeIntSchema),
+  })
+  .check(z.refine(hasValidBoardDimensions));
+
+const ActionSchema = z.discriminatedUnion("type", [
+  z.object({
+    type: z.literal("PLACE_PIECE"),
+    playerId: z.int(),
+    coord: CoordSchema,
+    skillType: z.optional(SkillTypeSchema),
+  }),
+  z.object({
+    type: z.literal("PASS_TURN"),
+    playerId: z.int(),
+  }),
+]);
+
+const EventSchema = z.looseObject({
+  type: z.string(),
+});
+
 const MatchMetadataSchema = z.object({
   id: z.string(),
   date: z.string(),
-  mapPreset: z.enum(["CROSSROADS", "ARCHIPELAGO", "TRENCHES"]),
-  boardSize: z.number(),
+  mapPreset: MapPresetSchema,
+  boardSize: NonNegativeIntSchema,
   players: z.array(
     z.object({
-      id: z.number(),
-      teamId: z.number(),
+      id: z.int(),
+      teamId: NonNegativeIntSchema,
       name: z.string(),
     }),
   ),
-  winnerTeamId: z.number().nullable(),
-  totalTurns: z.number(),
+  winnerTeamId: z.nullable(z.int()),
+  totalTurns: NonNegativeIntSchema,
   isGameOver: z.boolean(),
 });
 
 const MatchStepRecordSchema = z.object({
-  stepIndex: z.number(),
-  turnNumber: z.number(),
-  playerId: z.number(),
-  action: z.custom(
-    (val) => typeof val === "object" && val !== null && "type" in val,
-  ),
-  events: z.array(
-    z.custom((val) => typeof val === "object" && val !== null && "type" in val),
-  ),
+  stepIndex: NonNegativeIntSchema,
+  turnNumber: z.int(),
+  playerId: z.int(),
+  action: ActionSchema,
+  events: z.array(EventSchema),
   notation: z.string(),
-  stateSnapshot: z.custom(
-    (val) => typeof val === "object" && val !== null && "board" in val,
-  ),
+  stateSnapshot: GameStateSchema,
 });
 
 const MatchHistorySchema = z.object({
   metadata: MatchMetadataSchema,
-  initialState: z.custom(
-    (val) => typeof val === "object" && val !== null && "board" in val,
-  ),
+  initialState: GameStateSchema,
   steps: z.array(MatchStepRecordSchema),
 });
 
 /**
- * Deserializes a JSON string back into a full MatchHistory object.
+ * Deserializes a JSON string back into a validated MatchHistory object.
  */
 export function deserializeMatchHistoryFromJson(jsonStr) {
   const parsed = JSON.parse(jsonStr, jsonInfinityReviver);

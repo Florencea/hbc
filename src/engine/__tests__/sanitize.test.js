@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { getAvailableMoves } from "../raycast.js";
-import { sanitizeForViewer } from "../sanitize.js";
+import { sanitizeEventsForViewer, sanitizeForViewer } from "../sanitize.js";
 
 import { createEmptyBoard, makePiece, setCell } from "./helpers.js";
 
@@ -110,6 +110,58 @@ function testPreventsSonarProbe() {
   );
 }
 
+function buildFogEventStream() {
+  return [
+    {
+      type: "PIECE_PLACED",
+      coord: { x: 1, y: 1 },
+      piece: makePiece(2, 2, "BOMB", false),
+    },
+    {
+      type: "PIONEER_PLACED",
+      coord: { x: 1, y: 2 },
+      playerId: 2,
+      piece: makePiece(2, 2, "COUNTER", false),
+    },
+    {
+      type: "PIECE_PLACED",
+      coord: { x: 1, y: 3 },
+      piece: makePiece(1, 3, "WALL", false),
+    },
+    {
+      type: "SKILL_ACQUIRED",
+      playerId: 2,
+      skillType: "BOMB",
+      currentHandCount: 1,
+    },
+    { type: "FORCED_SPECIAL_TRIGGERED", playerId: 2 },
+    {
+      type: "SKILL_ACQUIRED",
+      playerId: 3,
+      skillType: "WALL",
+      currentHandCount: 1,
+    },
+    { type: "TURN_CHANGED", previousPlayerId: 2, nextPlayerId: 1, turn: 2 },
+  ];
+}
+
+function testSanitizesEventStreamForViewer() {
+  const state = buildSharedFogState();
+  const masked = sanitizeEventsForViewer(
+    buildFogEventStream(),
+    state.players,
+    1,
+  );
+
+  assert.strictEqual(masked.length, 5);
+  assert.strictEqual(masked[0]?.piece?.skillType, "NONE");
+  assert.strictEqual(masked[1]?.piece?.skillType, "NONE");
+  assert.strictEqual(masked[2]?.piece?.skillType, "WALL");
+  assert.strictEqual(masked[3]?.type, "SKILL_ACQUIRED");
+  assert.strictEqual(masked[3]?.playerId, 3);
+  assert.strictEqual(masked[4]?.type, "TURN_CHANGED");
+}
+
 describe("sanitizeForViewer (Fog of War)", () => {
   it(
     "hides unrevealed enemy skill types from opponent perspective",
@@ -122,5 +174,9 @@ describe("sanitizeForViewer (Fog of War)", () => {
   it(
     "prevents sonar probe: getAvailableMoves on sanitized state yields identical moves for NONE and PIERCE against unrevealed pieces",
     testPreventsSonarProbe,
+  );
+  it(
+    "sanitizes event streams by masking unrevealed opponent placements and hiding opponent hand acquisition events",
+    testSanitizesEventStreamForViewer,
   );
 });
